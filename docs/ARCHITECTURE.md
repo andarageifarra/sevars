@@ -1,0 +1,73 @@
+# SEVARS — Architecture (Phase 0)
+
+SEVARS (Sebelas Archive System) — digital document management for SMKN 11 Bandung.
+Rebuilt from zero. This document describes the foundation laid in Phase 0.
+
+## Stack
+
+| Layer    | Technology                          |
+| -------- | ----------------------------------- |
+| Backend  | Laravel 13 (requires "Laravel 12+") |
+| Language | PHP 8.3                             |
+| Auth     | Laravel Sanctum (installed, Phase 1)|
+| Frontend | Vue 3 + Vite                        |
+| Router   | vue-router                          |
+| State    | Pinia                               |
+| HTTP     | Axios (`src/api/` client)           |
+| Icons    | Lucide (`lucide-vue-next`)          |
+| Database | MariaDB via XAMPP (`db_sevars_asli`)|
+
+## Ports & URLs (local defaults)
+
+- Backend: `http://localhost:8000` (or `127.0.0.1:8000`)
+- Frontend dev: `http://localhost:5173`
+- API base: `http://localhost:8000/api/v1` (via `VITE_API_BASE_URL`)
+- Health check: `GET /api/v1/health` → `{ "status": "ok", ... }`
+
+## Database
+
+- Name: **`db_sevars_asli`** (MySQL/MariaDB, `utf8mb4_unicode_ci`)
+- Host: `127.0.0.1:3306`, user `root`, empty password (XAMPP local default)
+- Phase 0 state: database exists, **zero tables** (migrations run in Phase 1)
+- Untouched legacy databases: `sevars_db`, `sevars_db_backup`, `sevars_db_test`
+- Rule: every destructive DB command must first verify the target is exactly `db_sevars_asli`.
+
+## Folder map
+
+```text
+D:\SEVARS\
+├── backend\                  # Laravel API
+│   ├── app\Http\Controllers\Api\V1\   # versioned API controllers (Phase 1+)
+│   ├── app\Services\                  # business logic (Phase 1+)
+│   ├── app\Policies\                  # authorization (Phase 1+)
+│   ├── routes\api.php                 # /api/v1/... (+ /health)
+│   └── .env                           # DB=db_sevars_asli
+├── frontend\                 # Vue 3 + Vite
+│   └── src\
+│       ├── api\              # axios client (Phase 2+)
+│       ├── assets\tokens.css # design tokens shell (values in Phase 2)
+│       ├── components\       # reusable component system (Phase 2+)
+│       ├── composables\      # shared composition functions
+│       ├── layouts\          # AppShell etc. (Phase 2+)
+│       ├── router\           # vue-router (Phase 2+)
+│       ├── stores\           # Pinia stores
+│       └── views\            # pages (Phase 3+)
+└── docs\
+    └── ARCHITECTURE.md       # this file
+```
+
+## Conventions
+
+- API versioning: all endpoints under `/api/v1`.
+- Frontend never hardcodes absolute API URLs; only `VITE_API_BASE_URL`.
+- One global design system (`tokens.css`): blue primary, navy/slate neutrals,
+  green/amber/red/cyan semantics. No purple primary. No emoji (Lucide only).
+- Responsive from the start: 1440 / 1280 / 1024 / 768 / 430 / 390 / 360.
+- Backend authorization (middleware/policy/gate) is the security boundary;
+  frontend guards are UX only.
+- No fake APIs, statistics, notifications, workflows, or permissions.
+
+## Phase log
+
+- **phase-0**: project setup + architecture (this foundation).
+- phase-1 (pending): database + migration + seed + authentication.
