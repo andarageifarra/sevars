@@ -91,3 +91,12 @@ D:\SEVARS\
   Router: `/login` placeholder, `/app/*` guarded placeholders, internal
   `/app/preview` component showcase. API: axios client on
   `VITE_API_BASE_URL` + Pinia auth store wired to Phase 1 tokens.
+- **phase-3**: public landing + real login + real registration.
+  `/` is the SEVARS landing (hero with document-workflow visual, app
+  preview mock labeled as illustration, incoming/outgoing flows, 10
+  features incl. exact term "Internal Signature (Demo)", 3 roles, school
+  identity, CTA, minimal footer). `/login` and `/register` share
+  `AuthLayout` and call the Phase 1 API (login honors pending/suspended/
+  rejected states; registration is Staf TU only, pending, no auto-login,
+  with approval notice + success state). Guards: `/app/*` requires auth,
+  `/login` + `/register` are guest-only — no loops.

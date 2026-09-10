@@ -10,16 +10,20 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: () => {
-        const auth = useAuthStore()
-        return auth.isAuthenticated ? '/app/dashboard' : '/login'
-      },
+      name: 'landing',
+      component: () => import('@/views/LandingView.vue'),
     },
     {
       path: '/login',
       name: 'login',
       meta: { guestOnly: true, title: 'Masuk' },
-      component: () => import('@/views/LoginPlaceholder.vue'),
+      component: () => import('@/views/LoginView.vue'),
+    },
+    {
+      path: '/register',
+      name: 'register',
+      meta: { guestOnly: true, title: 'Daftar' },
+      component: () => import('@/views/RegisterView.vue'),
     },
     {
       path: '/app',

@@ -59,6 +59,7 @@ export function toApiError(error) {
     status: error?.response?.status ?? 0,
     message: data?.message ?? 'Terjadi kesalahan. Silakan coba lagi.',
     errors: data?.errors ?? {},
+    data: data?.data ?? null,
   }
 }
 
