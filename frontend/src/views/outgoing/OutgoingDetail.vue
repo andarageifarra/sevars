@@ -1,5 +1,5 @@
 <script setup>
-import { Check, Copy, Pencil, PenLine, Send, Trash2 } from 'lucide-vue-next'
+import { Archive as ArchiveIcon, Check, Copy, Pencil, PenLine, Send, Trash2 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
@@ -27,6 +27,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
 import WorkflowStepper from '@/components/WorkflowStepper.vue'
+import ArchiveLetterModal from '@/views/archive/ArchiveLetterModal.vue'
+import { archiveOutgoingLetter } from '@/api/archive'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import { FLOW_STEPS, OUTGOING_PRIORITY, OUTGOING_STATUS, SIGNATURE_STATUS, SIGNING_MODE, flowActiveIndex, formatDateId } from './labels'
@@ -72,6 +74,27 @@ const canInitiateSigning = computed(
 const myTurnSignature = computed(
   () => letter.value?.signatures?.find((s) => s.is_turn) ?? null,
 )
+const canArchiveLetter = computed(
+  () => isStaf && letter.value?.status === 'signed' && !letter.value?.archive,
+)
+const archiveModal = ref({ open: false, saving: false, errors: {} })
+
+async function handleArchive(payload) {
+  archiveModal.value.saving = true
+  archiveModal.value.errors = {}
+  try {
+    await archiveOutgoingLetter(letter.value.id, payload)
+    toast.success('Surat keluar diarsipkan.')
+    archiveModal.value.open = false
+    await fetchLetter()
+  } catch (error) {
+    const apiError = toApiError(error)
+    archiveModal.value.errors = apiError.errors || {}
+    if (apiError.status !== 422) toast.error(apiError.message)
+  } finally {
+    archiveModal.value.saving = false
+  }
+}
 
 async function fetchLetter() {
   loading.value = true
@@ -493,6 +516,18 @@ onMounted(fetchLetter)
               </div>
             </div>
           </section>
+          <section v-if="canArchiveLetter || letter.archive" class="sev-card sev-panel__card" aria-label="Pengarsipan">
+            <h3 class="sev-card-title">Pengarsipan</h3>
+            <p class="sev-caption">Pengarsipan bersifat final. Surat keluar dari alur operasional.</p>
+            <div class="sev-panel__actions">
+              <AppButton v-if="canArchiveLetter" variant="primary" @click="archiveModal.open = true">
+                <ArchiveIcon aria-hidden="true" /> Arsipkan
+              </AppButton>
+              <AppButton v-if="letter.archive" variant="ghost" :to="`/app/arsip/${letter.archive.id}`">
+                Lihat arsip
+              </AppButton>
+            </div>
+          </section>
         </aside>
       </div>
     </template>
@@ -610,6 +645,14 @@ onMounted(fetchLetter)
       :loading="confirmSign.loading"
       @close="confirmSign.open = false"
       @confirm="handleSign"
+    />
+
+    <ArchiveLetterModal
+      :open="archiveModal.open"
+      :saving="archiveModal.saving"
+      :errors="archiveModal.errors"
+      @close="archiveModal.open = false"
+      @submit="handleArchive"
     />
   </div>
 </template>

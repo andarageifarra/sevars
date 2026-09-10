@@ -98,6 +98,14 @@ class OutgoingLetter extends Model
     }
 
     /**
+     * @return \Illuminate\Database\Eloquent\Relations\MorphOne<Archive, $this>
+     */
+    public function archive(): \Illuminate\Database\Eloquent\Relations\MorphOne
+    {
+        return $this->morphOne(Archive::class, 'archivable');
+    }
+
+    /**
      * @return HasMany<OutgoingLetterApproval, $this>
      */
     public function approvals(): HasMany
@@ -119,6 +127,16 @@ class OutgoingLetter extends Model
     public function qrVerification(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(QrVerification::class);
+    }
+
+    /**
+     * Safety net: deleting a letter removes its archive row so no
+     * dangling morph reference survives. (Policies already block
+     * deleting archived letters via the API.)
+     */
+    protected static function booted(): void
+    {
+        static::deleting(fn (OutgoingLetter $letter) => $letter->archive()->delete());
     }
 
     public function isEditable(): bool

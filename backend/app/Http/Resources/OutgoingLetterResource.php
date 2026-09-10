@@ -36,6 +36,12 @@ class OutgoingLetterResource extends JsonResource
             ]),
             'reviews' => OutgoingLetterReviewResource::collection($this->whenLoaded('reviews')),
             'reviews_count' => $this->whenCounted('reviews'),
+            'archive' => $this->whenLoaded('archive', fn () => [
+                'id' => $this->archive->id,
+                'phase' => $this->archive->phase(),
+                'archived_at' => $this->archive->archived_at?->toIso8601String(),
+                'expires_at' => $this->archive->expires_at?->toDateString(),
+            ]),
             'approvals' => OutgoingLetterApprovalResource::collection($this->whenLoaded('approvals')),
             'signatures' => SignatureResource::collection($this->whenLoaded('signatures')),
             'qr' => $this->whenLoaded('qrVerification', fn () => [

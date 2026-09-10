@@ -57,6 +57,19 @@ class IncomingLetterPolicy
     }
 
     /**
+     * Only Staf TU archives processed letters. Archiving is terminal:
+     * the letter leaves the operational workflow.
+     */
+    public function archive(User $user, IncomingLetter $letter): bool
+    {
+        return $user->hasRole('staf_tu')
+            && in_array($letter->status, [
+                IncomingLetter::STATUS_DISPOSED,
+                IncomingLetter::STATUS_IN_PROGRESS,
+            ], true);
+    }
+
+    /**
      * File access mirrors letter visibility — never a separate hole.
      */
     public function download(User $user, IncomingLetter $letter): bool

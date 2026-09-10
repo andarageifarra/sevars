@@ -19,6 +19,7 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             IncomingLetterSeeder::class,
             LetterTemplateSeeder::class,
+            ArchiveMasterSeeder::class,
         ]);
     }
 }

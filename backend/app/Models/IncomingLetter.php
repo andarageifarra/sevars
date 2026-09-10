@@ -89,6 +89,24 @@ class IncomingLetter extends Model
     }
 
     /**
+     * Safety net: deleting a letter removes its archive row so no
+     * dangling morph reference survives. (Policies already block
+     * deleting archived letters via the API.)
+     */
+    protected static function booted(): void
+    {
+        static::deleting(fn (IncomingLetter $letter) => $letter->archive()->delete());
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Relations\MorphOne<Archive, $this>
+     */
+    public function archive(): \Illuminate\Database\Eloquent\Relations\MorphOne
+    {
+        return $this->morphOne(Archive::class, 'archivable');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

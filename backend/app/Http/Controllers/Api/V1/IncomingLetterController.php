@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ArchiveLetterRequest;
 use App\Http\Requests\StoreIncomingLetterRequest;
 use App\Http\Requests\UpdateIncomingLetterRequest;
+use App\Http\Resources\ArchiveResource;
 use App\Http\Resources\IncomingLetterResource;
 use App\Models\IncomingLetter;
+use App\Services\ArchiveService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -82,7 +86,7 @@ class IncomingLetterController extends Controller
     {
         Gate::authorize('view', $incoming_letter);
 
-        $incoming_letter->load(['creator', 'dispositions.fromUser', 'dispositions.toUser']);
+        $incoming_letter->load(['creator', 'archive', 'dispositions.fromUser', 'dispositions.toUser']);
 
         return response()->json([
             'data' => new IncomingLetterResource($incoming_letter),
@@ -124,6 +128,31 @@ class IncomingLetterController extends Controller
         return response()->json([
             'message' => 'Surat masuk dihapus.',
         ]);
+    }
+
+    /**
+     * Terminal transition into the archive with optional
+     * classification and retention scheduling.
+     */
+    public function archive(ArchiveLetterRequest $request, IncomingLetter $incoming_letter): JsonResponse
+    {
+        if ($incoming_letter->archive()->exists()) {
+            return response()->json(['message' => 'Surat sudah diarsipkan.'], 422);
+        }
+
+        $archive = DB::transaction(function () use ($request, $incoming_letter) {
+            $archive = ArchiveService::archive($incoming_letter, $request->user()->id, $request->validated());
+            $incoming_letter->forceFill(['status' => IncomingLetter::STATUS_ARCHIVED])->save();
+
+            return $archive;
+        });
+
+        $archive->load(['category', 'classificationCode', 'retention', 'archiver']);
+
+        return response()->json([
+            'message' => 'Surat masuk diarsipkan.',
+            'data' => new ArchiveResource($archive),
+        ], 201);
     }
 
     /**

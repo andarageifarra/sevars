@@ -101,7 +101,13 @@ const router = createRouter({
           path: 'arsip',
           name: 'arsip',
           meta: { title: 'Arsip', subtitle: 'Arsip aktif, inaktif, dan retensi', roles: ALL_ROLES },
-          component: () => import('@/views/ModulePlaceholder.vue'),
+          component: () => import('@/views/archive/ArchiveView.vue'),
+        },
+        {
+          path: 'arsip/:id',
+          name: 'arsip-detail',
+          meta: { title: 'Detail Arsip', subtitle: 'Metadata dan jadwal retensi', roles: ALL_ROLES },
+          component: () => import('@/views/archive/ArchiveDetail.vue'),
         },
         {
           path: 'laporan',

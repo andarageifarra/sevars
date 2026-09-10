@@ -118,4 +118,14 @@ class OutgoingLetterPolicy
             && $letter->status === OutgoingLetter::STATUS_ISSUED
             && ! $letter->signatures()->exists();
     }
+
+    /**
+     * Only Staf TU archives fully signed letters. Archiving is
+     * terminal: the letter leaves the operational workflow.
+     */
+    public function archive(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('staf_tu')
+            && $letter->status === OutgoingLetter::STATUS_SIGNED;
+    }
 }

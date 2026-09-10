@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ApproveOutgoingLetterRequest;
+use App\Http\Requests\ArchiveLetterRequest;
 use App\Http\Requests\InitiateSigningRequest;
 use App\Http\Requests\IssueOutgoingLetterRequest;
 use App\Http\Requests\RejectOutgoingLetterRequest;
 use App\Http\Requests\ReviewOutgoingLetterRequest;
 use App\Http\Requests\StoreOutgoingLetterRequest;
 use App\Http\Requests\UpdateOutgoingLetterRequest;
+use App\Http\Resources\ArchiveResource;
 use App\Http\Resources\OutgoingLetterResource;
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
@@ -18,8 +20,10 @@ use App\Models\OutgoingLetterReview;
 use App\Models\QrVerification;
 use App\Models\Signature;
 use App\Policies\OutgoingLetterPolicy;
+use App\Services\ArchiveService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
@@ -99,7 +103,7 @@ class OutgoingLetterController extends Controller
     {
         Gate::authorize('view', $outgoing_letter);
 
-        $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver', 'signatures.signer', 'qrVerification']);
+        $outgoing_letter->load(['creator', 'template', 'archive', 'reviews.reviewer', 'approvals.approver', 'signatures.signer', 'qrVerification']);
 
         return response()->json([
             'data' => new OutgoingLetterResource($outgoing_letter),
@@ -286,6 +290,31 @@ class OutgoingLetterController extends Controller
                 'svg' => (string) QrCode::size(220)->margin(1)->generate($url),
             ],
         ]);
+    }
+
+    /**
+     * Terminal transition into the archive with optional
+     * classification and retention scheduling.
+     */
+    public function archive(ArchiveLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
+    {
+        if ($outgoing_letter->archive()->exists()) {
+            return response()->json(['message' => 'Surat sudah diarsipkan.'], 422);
+        }
+
+        $archive = DB::transaction(function () use ($request, $outgoing_letter) {
+            $archive = ArchiveService::archive($outgoing_letter, $request->user()->id, $request->validated());
+            $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_ARCHIVED])->save();
+
+            return $archive;
+        });
+
+        $archive->load(['category', 'classificationCode', 'retention', 'archiver']);
+
+        return response()->json([
+            'message' => 'Surat keluar diarsipkan.',
+            'data' => new ArchiveResource($archive),
+        ], 201);
     }
 
     /**

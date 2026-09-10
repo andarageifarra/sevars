@@ -1,5 +1,5 @@
 <script setup>
-import { Download, Eye, Pencil, Plus, Trash2, Undo2 } from 'lucide-vue-next'
+import { Archive as ArchiveIcon, Download, Eye, Pencil, Plus, Trash2, Undo2 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
@@ -26,6 +26,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
+import ArchiveLetterModal from '@/views/archive/ArchiveLetterModal.vue'
+import { archiveIncomingLetter } from '@/api/archive'
 import { DISPOSITION_STATUS, LETTER_PRIORITY, LETTER_STATUS, formatDateId } from './labels'
 
 const route = useRoute()
@@ -39,6 +41,30 @@ const loadError = ref('')
 
 const canManage = auth.hasRole('staf_tu')
 const myId = computed(() => auth.user?.id ?? null)
+const canArchive = computed(
+  () => canManage
+    && ['disposed', 'in_progress'].includes(letter.value?.status)
+    && !letter.value?.archive,
+)
+
+const archiveModal = ref({ open: false, saving: false, errors: {} })
+
+async function handleArchive(payload) {
+  archiveModal.value.saving = true
+  archiveModal.value.errors = {}
+  try {
+    await archiveIncomingLetter(letter.value.id, payload)
+    toast.success('Surat masuk diarsipkan.')
+    archiveModal.value.open = false
+    await fetchLetter()
+  } catch (error) {
+    const apiError = toApiError(error)
+    archiveModal.value.errors = apiError.errors || {}
+    if (apiError.status !== 422) toast.error(apiError.message)
+  } finally {
+    archiveModal.value.saving = false
+  }
+}
 
 const previewUrl = ref('')
 const previewLoading = ref(false)
@@ -223,6 +249,16 @@ onMounted(fetchLetter)
       <template v-if="letter && canManage" #actions>
         <AppButton variant="secondary" :to="`/app/surat-masuk/${letter.id}/ubah`">
           <Pencil aria-hidden="true" /> Ubah
+        </AppButton>
+        <AppButton v-if="canArchive" variant="primary" @click="archiveModal.open = true">
+          <ArchiveIcon aria-hidden="true" /> Arsipkan
+        </AppButton>
+        <AppButton
+          v-if="letter.archive"
+          variant="ghost"
+          :to="`/app/arsip/${letter.archive.id}`"
+        >
+          Lihat arsip
         </AppButton>
         <AppButton variant="danger" @click="confirmDeleteLetter.open = true">
           <Trash2 aria-hidden="true" /> Hapus
@@ -437,6 +473,14 @@ onMounted(fetchLetter)
       :loading="confirmDeleteLetter.loading"
       @close="confirmDeleteLetter.open = false"
       @confirm="handleDeleteLetter"
+    />
+
+    <ArchiveLetterModal
+      :open="archiveModal.open"
+      :saving="archiveModal.saving"
+      :errors="archiveModal.errors"
+      @close="archiveModal.open = false"
+      @submit="handleArchive"
     />
   </div>
 </template>

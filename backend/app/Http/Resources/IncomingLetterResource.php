@@ -38,6 +38,12 @@ class IncomingLetterResource extends JsonResource
             ]),
             'dispositions' => DispositionResource::collection($this->whenLoaded('dispositions')),
             'dispositions_count' => $this->whenCounted('dispositions'),
+            'archive' => $this->whenLoaded('archive', fn () => [
+                'id' => $this->archive->id,
+                'phase' => $this->archive->phase(),
+                'archived_at' => $this->archive->archived_at?->toIso8601String(),
+                'expires_at' => $this->archive->expires_at?->toDateString(),
+            ]),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

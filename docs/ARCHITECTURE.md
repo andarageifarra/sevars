@@ -151,3 +151,20 @@ D:\SEVARS\
   awareness + initiate modal, QR panel (svg, code, copy, verify link),
   dashboard approval queue (kepala) + my-signatures (all roles),
   public `/verifikasi/:code` page (valid/inactive/unknown states).
+- **phase-8**: arsip + kategori + klasifikasi + retensi.
+  Tables: `categories` (unique name/code), `classification_codes`
+  (unique code), `retentions` (name, classification link, active +
+  inactive years, status), `archives` (polymorphic letter link unique,
+  category/classification/retention links null-on-delete, snapshotted
+  schedule years, archived_at, computed expires_at, notes, archiver).
+  Archive phases are date-driven (Aktif/Inaktif/Kedaluwarsa) with
+  cross-DB SQL (MySQL + SQLite). Archiving is terminal: staf-only,
+  incoming from disposed/in_progress, outgoing from signed; letters
+  freeze; double-archive rejected; inactive rules unusable. Schedule
+  changes and master deletes never rewrite archive history (snapshot
+  + null-on-delete, orphan-safe model hooks). Kepala sees only own
+  archives. Endpoints under `/api/v1` (masters CRUD, archives
+  list/show with phase/type/category/classification/search filters,
+  letter archive actions). UI: `/app/arsip` tabbed workspace (archive
+  registry + master-data tabs for admin/staf), `/app/arsip/:id`
+  detail, shared archive modal on both letter detail pages.

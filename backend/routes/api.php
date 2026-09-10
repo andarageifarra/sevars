@@ -1,10 +1,14 @@
 <?php
 
+use App\Http\Controllers\Api\V1\ArchiveController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\ClassificationCodeController;
 use App\Http\Controllers\Api\V1\DispositionController;
 use App\Http\Controllers\Api\V1\IncomingLetterController;
 use App\Http\Controllers\Api\V1\LetterTemplateController;
 use App\Http\Controllers\Api\V1\OutgoingLetterController;
+use App\Http\Controllers\Api\V1\RetentionController;
 use App\Http\Controllers\Api\V1\SignatureController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\VerifyController;
@@ -61,6 +65,17 @@ Route::prefix('v1')->group(function () {
         // Internal Signature (Demo): my queue + sign my slot.
         Route::get('/my-signatures', [SignatureController::class, 'mySignatures']);
         Route::post('/signatures/{signature}/sign', [SignatureController::class, 'sign']);
+
+        // Arsip + master data. Archiving is a terminal letter transition;
+        // master-data mutations are admin/staf only via policies.
+        Route::apiResource('categories', CategoryController::class);
+        Route::apiResource('classification-codes', ClassificationCodeController::class)
+            ->parameters(['classification-codes' => 'classification_code']);
+        Route::apiResource('retentions', RetentionController::class);
+        Route::get('/archives', [ArchiveController::class, 'index']);
+        Route::get('/archives/{archive}', [ArchiveController::class, 'show']);
+        Route::post('/incoming-letters/{incoming_letter}/archive', [IncomingLetterController::class, 'archive']);
+        Route::post('/outgoing-letters/{outgoing_letter}/archive', [OutgoingLetterController::class, 'archive']);
 
     // Admin-only user registry, creation, deletion, and approval queue.
     Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
