@@ -5,7 +5,9 @@ use App\Http\Controllers\Api\V1\DispositionController;
 use App\Http\Controllers\Api\V1\IncomingLetterController;
 use App\Http\Controllers\Api\V1\LetterTemplateController;
 use App\Http\Controllers\Api\V1\OutgoingLetterController;
+use App\Http\Controllers\Api\V1\SignatureController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\V1\VerifyController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -50,7 +52,15 @@ Route::prefix('v1')->group(function () {
             ->parameters(['outgoing-letters' => 'outgoing_letter']);
         Route::post('/outgoing-letters/{outgoing_letter}/submit', [OutgoingLetterController::class, 'submit']);
         Route::post('/outgoing-letters/{outgoing_letter}/review', [OutgoingLetterController::class, 'review']);
-    });
+        Route::post('/outgoing-letters/{outgoing_letter}/approve', [OutgoingLetterController::class, 'approve']);
+        Route::post('/outgoing-letters/{outgoing_letter}/reject', [OutgoingLetterController::class, 'reject']);
+        Route::post('/outgoing-letters/{outgoing_letter}/issue', [OutgoingLetterController::class, 'issue']);
+        Route::post('/outgoing-letters/{outgoing_letter}/signing', [OutgoingLetterController::class, 'initiateSigning']);
+        Route::get('/outgoing-letters/{outgoing_letter}/qr', [OutgoingLetterController::class, 'qr']);
+
+        // Internal Signature (Demo): my queue + sign my slot.
+        Route::get('/my-signatures', [SignatureController::class, 'mySignatures']);
+        Route::post('/signatures/{signature}/sign', [SignatureController::class, 'sign']);
 
     // Admin-only user registry, creation, deletion, and approval queue.
     Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
@@ -62,4 +72,8 @@ Route::prefix('v1')->group(function () {
         Route::patch('/users/{user}/suspend', [UserController::class, 'suspend']);
         Route::patch('/users/{user}/reactivate', [UserController::class, 'reactivate']);
     });
+    });
+
+    // Public QR verification — intentionally unauthenticated.
+    Route::get('/verify/{code}', [VerifyController::class, 'show']);
 });

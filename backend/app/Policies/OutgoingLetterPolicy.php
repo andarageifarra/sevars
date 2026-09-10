@@ -78,4 +78,44 @@ class OutgoingLetterPolicy
             && $letter->status === OutgoingLetter::STATUS_IN_REVIEW
             && $letter->created_by !== $user->id;
     }
+
+    /**
+     * Final approval belongs to Kepala Sekolah only, and only for
+     * letters that passed peer review.
+     */
+    public function approve(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('kepala_sekolah')
+            && $letter->status === OutgoingLetter::STATUS_REVIEWED;
+    }
+
+    /**
+     * Rejection belongs to Kepala Sekolah only, with a mandatory note.
+     */
+    public function reject(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('kepala_sekolah')
+            && $letter->status === OutgoingLetter::STATUS_REVIEWED;
+    }
+
+    /**
+     * Issuing (assigning the official letter number) is operational
+     * Staf TU work on approved letters.
+     */
+    public function issue(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('staf_tu')
+            && $letter->status === OutgoingLetter::STATUS_APPROVED;
+    }
+
+    /**
+     * Signing sessions are initiated by Staf TU on issued letters
+     * that have no signatures yet.
+     */
+    public function initiateSigning(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('staf_tu')
+            && $letter->status === OutgoingLetter::STATUS_ISSUED
+            && ! $letter->signatures()->exists();
+    }
 }

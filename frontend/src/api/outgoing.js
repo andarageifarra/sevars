@@ -47,3 +47,31 @@ export function submitOutgoingLetter(id) {
 export function reviewOutgoingLetter(id, payload) {
   return client.post(`/outgoing-letters/${id}/review`, payload)
 }
+
+export function approveOutgoingLetter(id, payload = {}) {
+  return client.post(`/outgoing-letters/${id}/approve`, payload)
+}
+
+export function rejectOutgoingLetter(id, payload) {
+  return client.post(`/outgoing-letters/${id}/reject`, payload)
+}
+
+export function issueOutgoingLetter(id, payload) {
+  return client.post(`/outgoing-letters/${id}/issue`, payload)
+}
+
+export function initiateSigning(id, payload) {
+  return client.post(`/outgoing-letters/${id}/signing`, payload)
+}
+
+export function getLetterQr(id) {
+  return client.get(`/outgoing-letters/${id}/qr`)
+}
+
+export function listMySignatures(params = {}) {
+  return client.get('/my-signatures', { params })
+}
+
+export function signSignature(id) {
+  return client.post(`/signatures/${id}/sign`)
+}

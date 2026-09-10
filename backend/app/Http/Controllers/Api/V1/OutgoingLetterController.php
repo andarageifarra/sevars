@@ -3,17 +3,25 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ApproveOutgoingLetterRequest;
+use App\Http\Requests\InitiateSigningRequest;
+use App\Http\Requests\IssueOutgoingLetterRequest;
+use App\Http\Requests\RejectOutgoingLetterRequest;
 use App\Http\Requests\ReviewOutgoingLetterRequest;
 use App\Http\Requests\StoreOutgoingLetterRequest;
 use App\Http\Requests\UpdateOutgoingLetterRequest;
 use App\Http\Resources\OutgoingLetterResource;
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
+use App\Models\OutgoingLetterApproval;
 use App\Models\OutgoingLetterReview;
+use App\Models\QrVerification;
+use App\Models\Signature;
 use App\Policies\OutgoingLetterPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class OutgoingLetterController extends Controller
 {
@@ -91,7 +99,7 @@ class OutgoingLetterController extends Controller
     {
         Gate::authorize('view', $outgoing_letter);
 
-        $outgoing_letter->load(['creator', 'template', 'reviews.reviewer']);
+        $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver', 'signatures.signer', 'qrVerification']);
 
         return response()->json([
             'data' => new OutgoingLetterResource($outgoing_letter),
@@ -138,8 +146,7 @@ class OutgoingLetterController extends Controller
     /**
      * Peer review. Approve → reviewed (ready for Kepala Sekolah in
      * Phase 7); reject → rejected with a mandatory note.
-     */
-    public function review(ReviewOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
+     */    public function review(ReviewOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
         $review = new OutgoingLetterReview($request->only(['decision', 'note']));
         $review->forceFill([
@@ -158,6 +165,126 @@ class OutgoingLetterController extends Controller
         return response()->json([
             'message' => 'Telaah dicatat.',
             'data' => new OutgoingLetterResource($outgoing_letter),
+        ]);
+    }
+
+    /**
+     * Final approval by Kepala Sekolah. Reviewed → approved.
+     */
+    public function approve(ApproveOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
+    {
+        $approval = new OutgoingLetterApproval($request->only('note'));
+        $approval->forceFill([
+            'outgoing_letter_id' => $outgoing_letter->id,
+            'approver_id' => $request->user()->id,
+            'decision' => OutgoingLetterApproval::DECISION_APPROVED,
+        ])->save();
+
+        $outgoing_letter->forceFill([
+            'status' => OutgoingLetter::STATUS_APPROVED,
+            'approved_by' => $request->user()->id,
+            'approved_at' => now(),
+        ])->save();
+
+        $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver']);
+
+        return response()->json([
+            'message' => 'Surat disetujui Kepala Sekolah.',
+            'data' => new OutgoingLetterResource($outgoing_letter),
+        ]);
+    }
+
+    /**
+     * Rejection by Kepala Sekolah with a mandatory reason.
+     */
+    public function reject(RejectOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
+    {
+        $approval = new OutgoingLetterApproval($request->only('note'));
+        $approval->forceFill([
+            'outgoing_letter_id' => $outgoing_letter->id,
+            'approver_id' => $request->user()->id,
+            'decision' => OutgoingLetterApproval::DECISION_REJECTED,
+        ])->save();
+
+        $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_REJECTED])->save();
+        $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver']);
+
+        return response()->json([
+            'message' => 'Surat ditolak dan dikembalikan untuk revisi.',
+            'data' => new OutgoingLetterResource($outgoing_letter),
+        ]);
+    }
+
+    /**
+     * Issue an approved letter: assign the official letter number and
+     * prepare its (initially inactive) QR verification record.
+     */
+    public function issue(IssueOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
+    {
+        $outgoing_letter->forceFill([
+            'letter_number' => $request->string('letter_number')->toString(),
+            'status' => OutgoingLetter::STATUS_ISSUED,
+            'issued_at' => now(),
+        ])->save();
+
+        QrVerification::ensureFor($outgoing_letter->id);
+
+        $outgoing_letter->load(['creator', 'template', 'qrVerification']);
+
+        return response()->json([
+            'message' => 'Surat diterbitkan dengan nomor resmi.',
+            'data' => new OutgoingLetterResource($outgoing_letter),
+        ]);
+    }
+
+    /**
+     * Start an Internal Signature (Demo) round: sequential signers sign
+     * in order, parallel signers sign in any order.
+     */
+    public function initiateSigning(InitiateSigningRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
+    {
+        $mode = $request->string('mode')->toString();
+
+        foreach ($request->input('signers') as $entry) {
+            $signature = new Signature;
+            $signature->forceFill([
+                'outgoing_letter_id' => $outgoing_letter->id,
+                'signer_id' => $entry['user_id'],
+                'mode' => $mode,
+                'sign_order' => $mode === Signature::MODE_SEQUENTIAL ? (int) $entry['order'] : 1,
+                'status' => Signature::STATUS_PENDING,
+            ])->save();
+        }
+
+        $outgoing_letter->forceFill(['signing_mode' => $mode])->save();
+        $outgoing_letter->load(['creator', 'template', 'signatures.signer']);
+
+        return response()->json([
+            'message' => 'Putaran tanda tangan internal dimulai.',
+            'data' => new OutgoingLetterResource($outgoing_letter),
+        ], 201);
+    }
+
+    /**
+     * QR payload for a letter. The code only verifies once the letter
+     * is fully signed (is_active).
+     */
+    public function qr(OutgoingLetter $outgoing_letter): JsonResponse
+    {
+        Gate::authorize('view', $outgoing_letter);
+
+        $qr = QrVerification::ensureFor($outgoing_letter->id);
+
+        $url = rtrim(config('app.frontend_url', config('app.url')), '/').'/verifikasi/'.$qr->code;
+
+        return response()->json([
+            'data' => [
+                'code' => $qr->code,
+                'url' => $url,
+                'is_active' => $qr->is_active,
+                'activated_at' => $qr->activated_at?->toIso8601String(),
+                'svg' => (string) QrCode::size(220)->margin(1)->generate($url),
+            ],
         ]);
     }
 

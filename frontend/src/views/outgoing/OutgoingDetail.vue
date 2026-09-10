@@ -1,21 +1,35 @@
 <script setup>
-import { Pencil, Send, Trash2 } from 'lucide-vue-next'
+import { Check, Copy, Pencil, PenLine, Send, Trash2 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
-import { deleteOutgoingLetter, getOutgoingLetter, reviewOutgoingLetter, submitOutgoingLetter } from '@/api/outgoing'
+import {
+  approveOutgoingLetter,
+  deleteOutgoingLetter,
+  getLetterQr,
+  getOutgoingLetter,
+  initiateSigning,
+  issueOutgoingLetter,
+  rejectOutgoingLetter,
+  reviewOutgoingLetter,
+  signSignature,
+  submitOutgoingLetter,
+} from '@/api/outgoing'
+import { listRecipients } from '@/api/letters'
 import AppButton from '@/components/AppButton.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import AppTextarea from '@/components/AppTextarea.vue'
+import BaseModal from '@/components/BaseModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import TextInput from '@/components/TextInput.vue'
 import WorkflowStepper from '@/components/WorkflowStepper.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
-import { FLOW_STEPS, OUTGOING_PRIORITY, OUTGOING_STATUS, flowActiveIndex, formatDateId } from './labels'
+import { FLOW_STEPS, OUTGOING_PRIORITY, OUTGOING_STATUS, SIGNATURE_STATUS, SIGNING_MODE, flowActiveIndex, formatDateId } from './labels'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,8 +44,18 @@ const reviewForm = ref({ decision: 'approve', note: '', errors: {}, saving: fals
 const confirmSubmit = ref({ open: false, loading: false })
 const confirmDelete = ref({ open: false, loading: false })
 
+// Phase 7: approval, issue, signing, QR.
+const confirmApprove = ref({ open: false, loading: false })
+const rejectModal = ref({ open: false, note: '', errors: {}, saving: false })
+const issueModal = ref({ open: false, letter_number: '', errors: {}, saving: false })
+const signingModal = ref({ open: false, mode: 'sequential', picked: {}, errors: {}, saving: false })
+const confirmSign = ref({ open: false, target: null, loading: false })
+const recipients = ref([])
+const qr = ref({ loading: false, data: null })
+
 const myId = computed(() => auth.user?.id ?? null)
 const isStaf = auth.hasRole('staf_tu')
+const isKepala = auth.hasRole('kepala_sekolah')
 const isEditable = computed(() => ['draft', 'rejected'].includes(letter.value?.status))
 const canEdit = computed(() => isStaf && isEditable.value)
 const canSubmit = computed(() => isStaf && isEditable.value)
@@ -40,6 +64,14 @@ const canReview = computed(() => {
   if (!auth.hasRole('admin', 'staf_tu')) return false
   return letter.value.creator?.id !== myId.value
 })
+const canApprove = computed(() => isKepala && letter.value?.status === 'reviewed')
+const canIssue = computed(() => isStaf && letter.value?.status === 'approved')
+const canInitiateSigning = computed(
+  () => isStaf && letter.value?.status === 'issued' && !(letter.value?.signatures?.length),
+)
+const myTurnSignature = computed(
+  () => letter.value?.signatures?.find((s) => s.is_turn) ?? null,
+)
 
 async function fetchLetter() {
   loading.value = true
@@ -47,6 +79,10 @@ async function fetchLetter() {
   try {
     const { data } = await getOutgoingLetter(route.params.id)
     letter.value = data.data
+    if (['issued', 'signed', 'archived'].includes(letter.value?.status)) {
+      qr.value = { loading: false, data: null }
+      await fetchQr()
+    }
   } catch (error) {
     loadError.value = toApiError(error).message
   } finally {
@@ -98,8 +134,138 @@ async function handleDelete() {
   }
 }
 
+async function handleApprove() {
+  confirmApprove.value.loading = true
+  try {
+    await approveOutgoingLetter(letter.value.id, {})
+    toast.success('Surat disetujui Kepala Sekolah.')
+    confirmApprove.value = { open: false, loading: false }
+    await fetchLetter()
+  } catch (error) {
+    confirmApprove.value = { open: false, loading: false }
+    toast.error(toApiError(error).message)
+  }
+}
+
+async function handleReject() {
+  rejectModal.value.saving = true
+  rejectModal.value.errors = {}
+  try {
+    await rejectOutgoingLetter(letter.value.id, { note: rejectModal.value.note })
+    toast.success('Surat ditolak dan dikembalikan untuk revisi.')
+    rejectModal.value = { open: false, note: '', errors: {}, saving: false }
+    await fetchLetter()
+  } catch (error) {
+    const apiError = toApiError(error)
+    rejectModal.value.errors = apiError.errors || {}
+    if (apiError.status !== 422) toast.error(apiError.message)
+    rejectModal.value.saving = false
+  }
+}
+
+async function handleIssue() {
+  issueModal.value.saving = true
+  issueModal.value.errors = {}
+  try {
+    await issueOutgoingLetter(letter.value.id, { letter_number: issueModal.value.letter_number })
+    toast.success('Surat diterbitkan dengan nomor resmi.')
+    issueModal.value = { open: false, letter_number: '', errors: {}, saving: false }
+    await fetchLetter()
+  } catch (error) {
+    const apiError = toApiError(error)
+    issueModal.value.errors = apiError.errors || {}
+    if (apiError.status !== 422) toast.error(apiError.message)
+    issueModal.value.saving = false
+  }
+}
+
+async function ensureRecipients() {
+  if (recipients.value.length) return
+  try {
+    const { data } = await listRecipients()
+    recipients.value = data.data ?? []
+  } catch (error) {
+    toast.error(toApiError(error).message)
+  }
+}
+
+function openSigning() {
+  signingModal.value = { open: true, mode: 'sequential', picked: {}, errors: {}, saving: false }
+  ensureRecipients()
+}
+
+function togglePick(id) {
+  const picked = { ...signingModal.value.picked }
+  if (picked[id]) delete picked[id]
+  else picked[id] = Object.keys(picked).length + 1
+  signingModal.value.picked = picked
+}
+
+async function handleInitiate() {
+  signingModal.value.saving = true
+  signingModal.value.errors = {}
+  const signers = Object.entries(signingModal.value.picked).map(([user_id, order]) => ({
+    user_id: Number(user_id),
+    order: signingModal.value.mode === 'sequential' ? Number(order) || 1 : 1,
+  }))
+  try {
+    await initiateSigning(letter.value.id, { mode: signingModal.value.mode, signers })
+    toast.success('Putaran tanda tangan internal dimulai.')
+    signingModal.value.open = false
+    await fetchLetter()
+  } catch (error) {
+    const apiError = toApiError(error)
+    signingModal.value.errors = apiError.errors || {}
+    if (apiError.status !== 422) toast.error(apiError.message)
+  } finally {
+    signingModal.value.saving = false
+  }
+}
+
+async function handleSign() {
+  const target = confirmSign.value.target
+  if (!target) return
+  confirmSign.value.loading = true
+  try {
+    const { data } = await signSignature(target.id)
+    toast.success(data?.message ?? 'Dokumen ditandatangani.')
+    confirmSign.value = { open: false, target: null, loading: false }
+    await fetchLetter()
+  } catch (error) {
+    confirmSign.value = { open: false, target: null, loading: false }
+    toast.error(toApiError(error).message)
+  }
+}
+
+async function fetchQr() {
+  if (qr.value.data || qr.value.loading) return
+  qr.value.loading = true
+  try {
+    const { data } = await getLetterQr(letter.value.id)
+    qr.value.data = data.data
+  } catch {
+    qr.value.data = null
+  } finally {
+    qr.value.loading = false
+  }
+}
+
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(qr.value.data?.code ?? '')
+    toast.success('Kode verifikasi disalin.')
+  } catch {
+    toast.error('Gagal menyalin kode.')
+  }
+}
+
 function reviewError(key) {
   const messages = reviewForm.value.errors?.[key]
+  return Array.isArray(messages) ? messages[0] : messages ?? ''
+}
+
+function fieldError(errors, key) {
+  const messages = errors?.[key]
   return Array.isArray(messages) ? messages[0] : messages ?? ''
 }
 
@@ -229,6 +395,104 @@ onMounted(fetchLetter)
               description="Setiap keputusan telaah akan tercatat di sini dan tidak dapat diubah."
             />
           </section>
+
+          <section v-if="canApprove" class="sev-card sev-panel__card" aria-label="Persetujuan Kepala Sekolah">
+            <h3 class="sev-card-title">Persetujuan Kepala Sekolah</h3>
+            <p class="sev-caption">Naskah telah lolos telaah. Keputusan Anda tercatat permanen.</p>
+            <div class="sev-panel__actions">
+              <AppButton variant="primary" @click="confirmApprove.open = true">
+                <Check aria-hidden="true" /> Setujui
+              </AppButton>
+              <AppButton variant="danger" @click="rejectModal.open = true">Tolak</AppButton>
+            </div>
+          </section>
+
+          <section v-if="letter.approvals?.length" class="sev-card sev-panel__card" aria-label="Riwayat persetujuan">
+            <h3 class="sev-card-title">Riwayat Persetujuan</h3>
+            <ol class="sev-reviews">
+              <li v-for="approval in letter.approvals" :key="approval.id">
+                <p>
+                  <strong>{{ approval.approver?.name }}</strong>
+                  —
+                  <StatusBadge :tone="approval.decision === 'approved' ? 'success' : 'danger'">
+                    {{ approval.decision === 'approved' ? 'Disetujui' : 'Ditolak' }}
+                  </StatusBadge>
+                </p>
+                <p v-if="approval.note" class="sev-caption">{{ approval.note }}</p>
+                <p class="sev-caption">{{ formatDateId(approval.created_at) }}</p>
+              </li>
+            </ol>
+          </section>
+
+          <section v-if="canIssue" class="sev-card sev-panel__card" aria-label="Penerbitan surat">
+            <h3 class="sev-card-title">Penerbitan Surat</h3>
+            <p class="sev-caption">Tetapkan nomor surat resmi untuk menerbitkan naskah yang disetujui.</p>
+            <div class="sev-panel__actions">
+              <AppButton variant="primary" @click="issueModal.open = true">Terbitkan surat</AppButton>
+            </div>
+          </section>
+
+          <section
+            v-if="letter.signatures?.length || canInitiateSigning"
+            class="sev-card sev-panel__card"
+            aria-label="Internal Signature (Demo)"
+          >
+            <h3 class="sev-card-title">Internal Signature (Demo)</h3>
+            <p class="sev-caption">Tanda tangan internal lingkup demo di dalam sistem.</p>
+
+            <ol v-if="letter.signatures?.length" class="sev-signers">
+              <li v-for="sig in letter.signatures" :key="sig.id" class="sev-signer">
+                <span class="sev-signer__order" aria-hidden="true">{{ sig.sign_order }}</span>
+                <span class="sev-signer__info">
+                  <strong>{{ sig.signer?.name }}</strong>
+                  <small>
+                    {{ SIGNING_MODE[letter.signing_mode]?.label ?? letter.signing_mode }}
+                    · {{ sig.signed_at ? formatDateId(sig.signed_at) : 'Belum menandatangani' }}
+                  </small>
+                </span>
+                <StatusBadge :tone="SIGNATURE_STATUS[sig.status]?.tone ?? 'neutral'">
+                  {{ SIGNATURE_STATUS[sig.status]?.label ?? sig.status }}
+                </StatusBadge>
+              </li>
+            </ol>
+
+            <div class="sev-panel__actions">
+              <AppButton v-if="canInitiateSigning" variant="primary" @click="openSigning">
+                <PenLine aria-hidden="true" /> Mulai tanda tangan
+              </AppButton>
+              <AppButton
+                v-if="myTurnSignature"
+                variant="primary"
+                @click="confirmSign = { open: true, target: myTurnSignature, loading: false }"
+              >
+                <PenLine aria-hidden="true" /> Tanda tangani sekarang
+              </AppButton>
+            </div>
+          </section>
+
+          <section v-if="qr.data" class="sev-card sev-panel__card" aria-label="QR verifikasi">
+            <h3 class="sev-card-title">QR Verifikasi</h3>
+            <div class="sev-qr">
+              <div class="sev-qr__image" v-html="qr.data.svg" role="img" aria-label="Kode QR verifikasi dokumen" />
+              <div class="sev-qr__info">
+                <p class="sev-qr__code">{{ qr.data.code }}</p>
+                <StatusBadge :tone="qr.data.is_active ? 'success' : 'warning'">
+                  {{ qr.data.is_active ? 'Aktif — dapat diverifikasi' : 'Belum aktif' }}
+                </StatusBadge>
+                <p v-if="!qr.data.is_active" class="sev-caption">
+                  QR aktif setelah seluruh penandatangan selesai.
+                </p>
+                <div class="sev-qr__actions">
+                  <AppButton variant="secondary" size="sm" @click="copyCode">
+                    <Copy aria-hidden="true" /> Salin kode
+                  </AppButton>
+                  <AppButton variant="ghost" size="sm" :to="`/verifikasi/${qr.data.code}`">
+                    Buka halaman verifikasi
+                  </AppButton>
+                </div>
+              </div>
+            </div>
+          </section>
         </aside>
       </div>
     </template>
@@ -252,6 +516,100 @@ onMounted(fetchLetter)
       :loading="confirmDelete.loading"
       @close="confirmDelete.open = false"
       @confirm="handleDelete"
+    />
+
+    <ConfirmDialog
+      :open="confirmApprove.open"
+      title="Setujui surat?"
+      message="Persetujuan Kepala Sekolah tercatat permanen dan surat dapat diterbitkan."
+      confirm-label="Ya, setujui"
+      :loading="confirmApprove.loading"
+      @close="confirmApprove.open = false"
+      @confirm="handleApprove"
+    />
+
+    <BaseModal :open="rejectModal.open" title="Tolak Surat" @close="rejectModal.open = false">
+      <form class="sev-modal-form" @submit.prevent="handleReject">
+        <AppTextarea
+          v-model="rejectModal.note"
+          label="Alasan penolakan"
+          placeholder="Tulis alasan agar draf dapat direvisi…"
+          required
+          :rows="4"
+          :error="fieldError(rejectModal.errors, 'note')"
+        />
+      </form>
+      <template #footer>
+        <AppButton variant="secondary" @click="rejectModal.open = false">Batal</AppButton>
+        <AppButton variant="danger" :loading="rejectModal.saving" @click="handleReject">Tolak surat</AppButton>
+      </template>
+    </BaseModal>
+
+    <BaseModal :open="issueModal.open" title="Terbitkan Surat" @close="issueModal.open = false">
+      <form class="sev-modal-form" @submit.prevent="handleIssue">
+        <TextInput
+          v-model="issueModal.letter_number"
+          label="Nomor surat resmi"
+          placeholder="mis. 421/114/SMK11/II/2026"
+          required
+          :error="fieldError(issueModal.errors, 'letter_number')"
+        />
+      </form>
+      <template #footer>
+        <AppButton variant="secondary" @click="issueModal.open = false">Batal</AppButton>
+        <AppButton variant="primary" :loading="issueModal.saving" @click="handleIssue">Terbitkan</AppButton>
+      </template>
+    </BaseModal>
+
+    <BaseModal :open="signingModal.open" title="Mulai Internal Signature (Demo)" size="lg" @close="signingModal.open = false">
+      <form class="sev-modal-form" @submit.prevent="handleInitiate">
+        <AppSelect
+          v-model="signingModal.mode"
+          label="Mode penandatanganan"
+          :options="[
+            { value: 'sequential', label: 'Berurutan — sesuai urutan' },
+            { value: 'parallel', label: 'Paralel — bersamaan' },
+          ]"
+        />
+        <p class="sev-caption">{{ SIGNING_MODE[signingModal.mode]?.hint }}</p>
+        <div class="sev-picklist" role="group" aria-label="Pilih penandatangan">
+          <label v-for="person in recipients" :key="person.id" class="sev-pick">
+            <input
+              type="checkbox"
+              :checked="!!signingModal.picked[person.id]"
+              @change="togglePick(person.id)"
+            />
+            <span class="sev-pick__name">{{ person.name }} <small>{{ person.role_name }}</small></span>
+            <input
+              v-if="signingModal.mode === 'sequential' && signingModal.picked[person.id]"
+              type="number"
+              min="1"
+              max="10"
+              class="sev-pick__order"
+              :value="signingModal.picked[person.id]"
+              aria-label="Urutan tanda tangan"
+              @input="signingModal.picked[person.id] = Number($event.target.value) || 1"
+            />
+          </label>
+        </div>
+        <p v-if="fieldError(signingModal.errors, 'signers')" class="sev-field__error" role="alert">
+          {{ fieldError(signingModal.errors, 'signers') }}
+        </p>
+      </form>
+      <template #footer>
+        <AppButton variant="secondary" @click="signingModal.open = false">Batal</AppButton>
+        <AppButton variant="primary" :loading="signingModal.saving" @click="handleInitiate">Mulai putaran</AppButton>
+      </template>
+    </BaseModal>
+
+    <ConfirmDialog
+      :open="confirmSign.open"
+      title="Tandatangani dokumen?"
+      message="Tanda tangan internal Anda tercatat permanen beserta waktu penandatanganan."
+      confirm-label="Ya, tandatangani"
+      :loading="confirmSign.loading"
+      @close="confirmSign.open = false"
+      @confirm="handleSign"
     />
   </div>
 </template>
@@ -285,6 +643,48 @@ onMounted(fetchLetter)
 .sev-reviews { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-md); }
 .sev-reviews li { border-left: 3px solid var(--primary); padding-left: var(--space-md); display: flex; flex-direction: column; gap: 0.25rem; }
 .sev-reviews p { margin: 0; font-size: var(--text-sm); }
+.sev-signers { list-style: none; margin: 0 0 var(--space-md); padding: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-signer {
+  display: flex; align-items: center; gap: var(--space-sm);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-md);
+}
+.sev-signer__order {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.625rem; height: 1.625rem; flex-shrink: 0;
+  border-radius: 50%; background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: var(--text-xs); font-weight: var(--font-bold);
+}
+.sev-signer__info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.sev-signer__info strong { font-size: var(--text-sm); }
+.sev-signer__info small { font-size: var(--text-xs); color: var(--text-muted); }
+.sev-qr { display: flex; gap: var(--space-lg); align-items: flex-start; }
+.sev-qr__image { background: #fff; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-sm); flex-shrink: 0; }
+.sev-qr__image :deep(svg) { display: block; width: 11rem; height: 11rem; }
+.sev-qr__info { display: flex; flex-direction: column; gap: var(--space-sm); align-items: flex-start; min-width: 0; }
+.sev-qr__code { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--font-semibold); overflow-wrap: anywhere; }
+.sev-qr__actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
+.sev-picklist { display: flex; flex-direction: column; gap: var(--space-xs); max-height: 16rem; overflow-y: auto; }
+.sev-pick {
+  display: flex; align-items: center; gap: var(--space-sm);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-sm); cursor: pointer;
+}
+.sev-pick:hover { border-color: var(--primary-border); }
+.sev-pick input[type='checkbox'] { width: 1.125rem; height: 1.125rem; accent-color: var(--primary); }
+.sev-pick__name { flex: 1; min-width: 0; }
+.sev-pick__name small { color: var(--text-muted); }
+.sev-pick__order {
+  width: 4rem; font: inherit; text-align: center;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 0.25rem; min-height: 2.25rem;
+}
+.sev-field__error { margin: 0; font-size: var(--text-xs); color: var(--danger); font-weight: var(--font-medium); }
+@media (max-width: 480px) {
+  .sev-qr { flex-direction: column; }
+}
 @media (max-width: 1024px) {
   .sev-workspace { grid-template-columns: 1fr; }
   .sev-paper { padding: var(--space-xl); }

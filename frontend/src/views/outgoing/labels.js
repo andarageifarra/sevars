@@ -15,6 +15,16 @@ export const OUTGOING_PRIORITY = {
   urgent: { label: 'Segera', tone: 'danger' },
 }
 
+export const SIGNATURE_STATUS = {
+  pending: { label: 'Menunggu', tone: 'warning' },
+  signed: { label: 'Ditandatangani', tone: 'success' },
+}
+
+export const SIGNING_MODE = {
+  sequential: { label: 'Berurutan', hint: 'Penandatangan berikutnya menunggu giliran sesuai urutan.' },
+  parallel: { label: 'Paralel', hint: 'Semua penandatangan dapat menandatangani bersamaan.' },
+}
+
 export const TEMPLATE_STATUS = {
   active: { label: 'Aktif', tone: 'success' },
   inactive: { label: 'Nonaktif', tone: 'neutral' },

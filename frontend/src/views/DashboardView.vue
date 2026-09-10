@@ -6,12 +6,15 @@ import {
   Clock,
   FileText,
   Inbox,
+  PenLine,
   Send,
   Users,
   X,
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { listUsers, approveUser, rejectUser } from '@/api/users'
+import { listMySignatures } from '@/api/outgoing'
+import { listOutgoingLetters } from '@/api/outgoing'
 import { toApiError } from '@/api/client'
 import AppButton from '@/components/AppButton.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
@@ -33,6 +36,8 @@ const loadError = ref('')
 const totalUsers = ref(null)
 const pendingTotal = ref(null)
 const queue = ref([])
+const approvalQueue = ref([])
+const mySigs = ref([])
 
 const confirmState = ref({ open: false, mode: null, target: null, loading: false })
 
@@ -49,8 +54,8 @@ const roleLabel = computed(() => roleLabels[auth.roleSlug] ?? 'Pengguna')
 
 const subtitle = computed(() => {
   if (isAdmin.value) return 'Kelola persetujuan akun dan pantau ringkasan pengguna sistem.'
-  if (isKepala.value) return 'Antrean persetujuan dokumen akan tampil di sini setelah modul surat tersedia.'
-  return 'Alur surat dan arsip Anda akan tampil di sini setelah modul dokumen tersedia.'
+  if (isKepala.value) return 'Tinjau antrean persetujuan dan tanda tangan yang menunggu Anda.'
+  return 'Kelola surat masuk, surat keluar, dan pantau tanda tangan Anda.'
 })
 
 function statusTone(status) {
@@ -93,6 +98,12 @@ async function loadDashboard() {
       pendingTotal.value = pending.data.meta?.total ?? null
       queue.value = pending.data.data ?? []
     }
+    if (isKepala.value) {
+      const { data } = await listOutgoingLetters({ status: 'reviewed', per_page: 5 })
+      approvalQueue.value = data.data ?? []
+    }
+    const { data: sigs } = await listMySignatures({ per_page: 5 })
+    mySigs.value = sigs.data ?? []
   } catch (error) {
     loadError.value = toApiError(error).message
   } finally {
@@ -249,20 +260,49 @@ onMounted(loadDashboard)
         </DataTable>
       </section>
 
-      <!-- Kepala Sekolah: honest empty approval state -->
-      <section v-if="isKepala" class="sev-card" aria-label="Persetujuan dokumen">
-        <EmptyState
-          title="Belum ada persetujuan dokumen"
-          description="Antrean telaah dan persetujuan surat keluar akan tampil di sini setelah modul surat tersedia."
-        />
+      <!-- Kepala Sekolah: real approval queue -->
+      <section v-if="isKepala" class="sev-queue" aria-label="Antrean persetujuan">
+        <h2 class="sev-section-title">Perlu Persetujuan</h2>
+        <div v-if="approvalQueue.length" class="sev-mini-list">
+          <router-link
+            v-for="item in approvalQueue"
+            :key="item.id"
+            :to="`/app/surat-keluar/${item.id}`"
+            class="sev-mini-list__item sev-card"
+          >
+            <span class="sev-mini-list__text">
+              <strong>{{ item.subject }}</strong>
+              <small>{{ item.registration_number }}</small>
+            </span>
+            <ArrowRight class="sev-quick__arrow" aria-hidden="true" />
+          </router-link>
+        </div>
+        <div v-else class="sev-card">
+          <EmptyState
+            title="Tidak ada antrean persetujuan"
+            description="Surat yang lolos telaah dan menunggu keputusan Anda akan tampil di sini."
+          />
+        </div>
       </section>
 
-      <!-- Staf TU: honest workflow state -->
-      <section v-if="!isAdmin && !isKepala" class="sev-card" aria-label="Ruang kerja dokumen">
-        <EmptyState
-          title="Ruang kerja dokumen segera hadir"
-          description="Pencatatan surat, disposisi, template, dan arsip akan tampil di sini setelah modul dokumen tersedia."
-        />
+      <!-- My pending signatures (any role) -->
+      <section v-if="mySigs.length" class="sev-queue" aria-label="Menunggu tanda tangan saya">
+        <h2 class="sev-section-title">Menunggu Tanda Tangan Saya</h2>
+        <div class="sev-mini-list">
+          <router-link
+            v-for="sig in mySigs"
+            :key="sig.id"
+            :to="`/app/surat-keluar/${sig.outgoing_letter_id}`"
+            class="sev-mini-list__item sev-card"
+          >
+            <PenLine class="sev-quick__icon" aria-hidden="true" />
+            <span class="sev-mini-list__text">
+              <strong>{{ sig.letter?.subject ?? 'Surat keluar' }}</strong>
+              <small>{{ sig.mode === 'sequential' ? `Berurutan · urutan ${sig.sign_order}` : 'Paralel' }}</small>
+            </span>
+            <ArrowRight class="sev-quick__arrow" aria-hidden="true" />
+          </router-link>
+        </div>
       </section>
 
       <!-- Quick navigation (existing routes only) -->
@@ -330,6 +370,16 @@ onMounted(loadDashboard)
 
 .sev-queue { margin-bottom: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-md); }
 .sev-queue__actions { display: inline-flex; gap: var(--space-xs); }
+.sev-mini-list { display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-mini-list__item {
+  display: flex; align-items: center; gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.sev-mini-list__item:hover { border-color: var(--primary-border); box-shadow: var(--shadow-md); text-decoration: none; }
+.sev-mini-list__text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.sev-mini-list__text strong { font-size: var(--text-sm); color: var(--text-primary); overflow-wrap: anywhere; }
+.sev-mini-list__text small { font-size: var(--text-xs); color: var(--text-muted); }
 
 .sev-quick {
   display: grid;

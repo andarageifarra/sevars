@@ -6,11 +6,13 @@ use App\Models\Disposition;
 use App\Models\IncomingLetter;
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
+use App\Models\Signature;
 use App\Models\User;
 use App\Policies\DispositionPolicy;
 use App\Policies\IncomingLetterPolicy;
 use App\Policies\LetterTemplatePolicy;
 use App\Policies\OutgoingLetterPolicy;
+use App\Policies\SignaturePolicy;
 use App\Policies\UserPolicy;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -35,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Disposition::class, DispositionPolicy::class);
         Gate::policy(LetterTemplate::class, LetterTemplatePolicy::class);
         Gate::policy(OutgoingLetter::class, OutgoingLetterPolicy::class);
+        Gate::policy(Signature::class, SignaturePolicy::class);
 
         // Convenience gates for SEVARS business functions.
         Gate::define('manage-users', fn (User $user): bool => $user->isAdmin());

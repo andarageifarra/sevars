@@ -137,3 +137,17 @@ D:\SEVARS\
   `/app/surat-keluar` list, form (template picker + dynamic placeholder
   inputs + preview), detail as review workspace (paper pane + stepper +
   metadata/actions panel + review history).
+- **phase-7**: approval + Internal Signature (Demo) + QR verification.
+  Tables: `outgoing_letter_approvals` (append-only), `signatures`
+  (letter/signer, sequential/parallel mode, order, pending/signed,
+  payload hash, signed_at), `qr_verifications` (unique code, active
+  only after full signing, scan count) + `signing_mode` on letters.
+  Flow: reviewed →(kepala approve/reject, note required)→ approved →
+  (staf issue: official number)→ issued →(staf initiates signing)→
+  signers sign (sequential turn-taking enforced)→ signed + QR active.
+  QR: SVG via simple-qrcode, public `GET /verify/{code}` (unguessable
+  code is the credential; scans counted when active). UI: approval
+  panel + confirms on detail, issue modal, signing panel with turn
+  awareness + initiate modal, QR panel (svg, code, copy, verify link),
+  dashboard approval queue (kepala) + my-signatures (all roles),
+  public `/verifikasi/:code` page (valid/inactive/unknown states).

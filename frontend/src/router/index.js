@@ -26,6 +26,12 @@ const router = createRouter({
       component: () => import('@/views/RegisterView.vue'),
     },
     {
+      path: '/verifikasi/:code',
+      name: 'verifikasi',
+      meta: { title: 'Verifikasi Dokumen' },
+      component: () => import('@/views/VerificationView.vue'),
+    },
+    {
       path: '/app',
       component: AppShell,
       meta: { requiresAuth: true },

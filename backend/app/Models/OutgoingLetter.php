@@ -97,6 +97,30 @@ class OutgoingLetter extends Model
         return $this->hasMany(OutgoingLetterReview::class)->orderByDesc('id');
     }
 
+    /**
+     * @return HasMany<OutgoingLetterApproval, $this>
+     */
+    public function approvals(): HasMany
+    {
+        return $this->hasMany(OutgoingLetterApproval::class)->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<Signature, $this>
+     */
+    public function signatures(): HasMany
+    {
+        return $this->hasMany(Signature::class)->orderBy('sign_order')->orderBy('id');
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Relations\HasOne<QrVerification, $this>
+     */
+    public function qrVerification(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(QrVerification::class);
+    }
+
     public function isEditable(): bool
     {
         return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_REJECTED], true);
