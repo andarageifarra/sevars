@@ -70,4 +70,11 @@ D:\SEVARS\
 ## Phase log
 
 - **phase-0**: project setup + architecture (this foundation).
-- phase-1 (pending): database + migration + seed + authentication.
+- **phase-1**: database foundation + authentication + authorization.
+  Tables: `roles`, `users` (+ framework/Sanctum defaults). Exactly 3 roles
+  (`admin`, `staf_tu`, `kepala_sekolah`). Registration creates `pending`
+  accounts; only admins approve (`PATCH /api/v1/users/{user}/approve`).
+  Auth endpoints: `POST /register`, `POST /login`, `GET /me`,
+  `POST /logout`, `POST /logout-all`. Backend authorization via `role`
+  middleware + `UserPolicy` + gates (`manage-users`, `approve-users`, `role`).
+  Seed: 3 roles + 4 SMKN 11 dev accounts (see `UserSeeder`).

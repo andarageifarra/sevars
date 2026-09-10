@@ -1,0 +1,175 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Role;
+use App\Models\User;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class UserApprovalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private User $staf;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RoleSeeder::class);
+
+        $this->admin = $this->makeUser(Role::ADMIN, 'admin@example.com');
+        $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
+    }
+
+    private function makeUser(string $roleSlug, string $email, array $overrides = []): User
+    {
+        $roleId = Role::where('slug', $roleSlug)->value('id');
+
+        return User::factory()->create(array_merge([
+            'email' => $email,
+            'role_id' => $roleId,
+            'status' => User::STATUS_ACTIVE,
+        ], $overrides));
+    }
+
+    public function test_non_admin_cannot_list_users(): void
+    {
+        Sanctum::actingAs($this->staf);
+
+        $this->getJson('/api/v1/users')->assertForbidden();
+    }
+
+    public function test_admin_lists_users_with_pagination(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $this->getJson('/api/v1/users')
+            ->assertOk()
+            ->assertJsonStructure(['data', 'meta' => ['current_page', 'per_page']]);
+    }
+
+    public function test_admin_filters_pending_queue(): void
+    {
+        $this->makeUser(Role::STAF_TU, 'waiting@example.com', ['status' => User::STATUS_PENDING]);
+        Sanctum::actingAs($this->admin);
+
+        $response = $this->getJson('/api/v1/users?status=pending')->assertOk();
+
+        $this->assertNotEmpty($response->json('data'));
+        foreach ($response->json('data') as $row) {
+            $this->assertSame(User::STATUS_PENDING, $row['status']);
+        }
+    }
+
+    public function test_admin_approves_pending_user_who_can_then_login(): void
+    {
+        $pending = $this->makeUser(Role::STAF_TU, 'waiting@example.com', [
+            'status' => User::STATUS_PENDING,
+        ]);
+        Sanctum::actingAs($this->admin);
+
+        $this->patchJson("/api/v1/users/{$pending->id}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.status', User::STATUS_ACTIVE);
+
+        $this->assertSame($this->admin->id, $pending->fresh()->approved_by);
+        $this->assertNotNull($pending->fresh()->approved_at);
+
+        // Factory default password is "password".
+        $this->postJson('/api/v1/login', [
+            'email' => 'waiting@example.com',
+            'password' => 'password',
+        ])->assertOk()->assertJsonPath('data.token_type', 'Bearer');
+    }
+
+    public function test_non_admin_cannot_approve(): void
+    {
+        $pending = $this->makeUser(Role::STAF_TU, 'waiting@example.com', [
+            'status' => User::STATUS_PENDING,
+        ]);
+        Sanctum::actingAs($this->staf);
+
+        $this->patchJson("/api/v1/users/{$pending->id}/approve")->assertForbidden();
+        $this->assertSame(User::STATUS_PENDING, $pending->fresh()->status);
+    }
+
+    public function test_admin_cannot_suspend_self(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $this->patchJson("/api/v1/users/{$this->admin->id}/suspend")->assertForbidden();
+        $this->assertSame(User::STATUS_ACTIVE, $this->admin->fresh()->status);
+    }
+
+    public function test_suspend_revokes_sessions_and_blocks_login(): void
+    {
+        $token = $this->staf->createToken('sevars-token')->plainTextToken;
+
+        // Authenticate the admin with a real token (actingAs would mask
+        // the revoked-token check below).
+        $adminLogin = $this->postJson('/api/v1/login', [
+            'email' => 'admin@example.com',
+            'password' => 'password',
+        ])->assertOk();
+        $adminToken = $adminLogin->json('data.token');
+
+        $this->patchJson(
+            "/api/v1/users/{$this->staf->id}/suspend",
+            [],
+            ['Authorization' => "Bearer {$adminToken}"]
+        )->assertOk()->assertJsonPath('data.status', User::STATUS_SUSPENDED);
+
+        // Drop cached guards so the revoked token is really re-validated.
+        $this->app['auth']->forgetGuards();
+
+        // Old token is dead.
+        $this->getJson('/api/v1/me', ['Authorization' => "Bearer {$token}"])
+            ->assertUnauthorized();
+
+        // Password login is blocked.
+        $this->postJson('/api/v1/login', [
+            'email' => 'staf@example.com',
+            'password' => 'password',
+        ])->assertForbidden();
+    }
+
+    public function test_user_cannot_escalate_own_role(): void
+    {
+        Sanctum::actingAs($this->staf);
+        $adminRoleId = Role::where('slug', Role::ADMIN)->value('id');
+
+        $this->patchJson("/api/v1/users/{$this->staf->id}", [
+            'name' => 'Updated Name',
+            'role_id' => $adminRoleId,
+            'status' => User::STATUS_ACTIVE,
+        ])->assertOk()->assertJsonPath('data.name', 'Updated Name');
+
+        $fresh = $this->staf->fresh();
+        $this->assertSame(Role::STAF_TU, $fresh->role->slug);
+    }
+
+    public function test_admin_can_create_kepala_account(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $kepalaRoleId = Role::where('slug', Role::KEPALA_SEKOLAH)->value('id');
+
+        $this->postJson('/api/v1/users', [
+            'name' => 'Kepala Sekolah',
+            'email' => 'kepala@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role_id' => $kepalaRoleId,
+            'position' => 'Kepala Sekolah',
+        ])->assertCreated()->assertJsonPath('data.status', User::STATUS_ACTIVE);
+
+        $this->postJson('/api/v1/login', [
+            'email' => 'kepala@example.com',
+            'password' => 'password123',
+        ])->assertOk();
+    }
+}
