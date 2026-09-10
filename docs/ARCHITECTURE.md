@@ -100,3 +100,10 @@ D:\SEVARS\
   rejected states; registration is Staf TU only, pending, no auto-login,
   with approval notice + success state). Guards: `/app/*` requires auth,
   `/login` + `/register` are guest-only — no loops.
+- **phase-4**: authenticated role-aware dashboard (`/app/dashboard`).
+  Real data only: account summary from `GET /me`; admin sees live user
+  totals + pending-approval queue (`GET /users`, `?status=pending`) with
+  working approve/reject actions (ConfirmDialog + toast, Phase 1 API).
+  Staf TU and Kepala Sekolah see honest empty states for Phase 5+
+  document modules plus quick links to existing routes. No fake counts,
+  no activity log invented. Service layer: `src/api/users.js`.

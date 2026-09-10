@@ -35,7 +35,7 @@ const router = createRouter({
           path: 'dashboard',
           name: 'dashboard',
           meta: { title: 'Dashboard', subtitle: 'Ringkasan aktivitas SEVARS', roles: ALL_ROLES },
-          component: () => import('@/views/DashboardPlaceholder.vue'),
+          component: () => import('@/views/DashboardView.vue'),
         },
         {
           path: 'surat-masuk',
