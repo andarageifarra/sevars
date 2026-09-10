@@ -10,7 +10,6 @@ use App\Models\OutgoingLetter;
 use App\Policies\OutgoingLetterPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class ArchiveController extends Controller
@@ -63,7 +62,7 @@ class ArchiveController extends Controller
         }
 
         if ($request->filled('phase') && in_array($request->input('phase'), ['active', 'inactive', 'expired'], true)) {
-            $this->applyPhaseFilter($query, $request->input('phase'));
+            $query->phase($request->input('phase'));
         }
 
         $query->orderByDesc('archived_at')->orderByDesc('id');
@@ -80,52 +79,5 @@ class ArchiveController extends Controller
         return response()->json([
             'data' => new ArchiveResource($archive),
         ]);
-    }
-
-    /**
-     * Date-driven phases must filter on both MySQL (production) and
-     * SQLite (test suite), whose date arithmetic differs.
-     */
-    private function applyPhaseFilter(\Illuminate\Database\Eloquent\Builder $query, string $phase): void
-    {
-        $today = now()->toDateString();
-
-        if ($phase === Archive::PHASE_EXPIRED) {
-            $query->whereNotNull('expires_at')->whereDate('expires_at', '<', $today);
-            return;
-        }
-
-        // Not expired.
-        $query->where(fn ($q) => $q
-            ->whereNull('expires_at')
-            ->orWhereDate('expires_at', '>=', $today));
-
-        $pastActiveWindow = $this->pastActiveWindowExpression();
-
-        if ($phase === Archive::PHASE_INACTIVE) {
-            $query->whereNotNull('retention_active_years')->whereRaw($pastActiveWindow);
-        } else {
-            $query->where(fn ($q) => $q
-                ->whereNull('retention_active_years')
-                ->orWhereRaw($this->notPastActiveWindowExpression()));
-        }
-    }
-
-    private function pastActiveWindowExpression(): string
-    {
-        if (DB::getDriverName() === 'sqlite') {
-            return "datetime(archived_at, '+' || retention_active_years || ' years') < datetime('now')";
-        }
-
-        return 'archived_at + INTERVAL retention_active_years YEAR < NOW()';
-    }
-
-    private function notPastActiveWindowExpression(): string
-    {
-        if (DB::getDriverName() === 'sqlite') {
-            return "datetime(archived_at, '+' || retention_active_years || ' years') >= datetime('now')";
-        }
-
-        return 'archived_at + INTERVAL retention_active_years YEAR >= NOW()';
     }
 }

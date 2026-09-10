@@ -5,9 +5,11 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\ClassificationCodeController;
 use App\Http\Controllers\Api\V1\DispositionController;
+use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\IncomingLetterController;
 use App\Http\Controllers\Api\V1\LetterTemplateController;
 use App\Http\Controllers\Api\V1\OutgoingLetterController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\RetentionController;
 use App\Http\Controllers\Api\V1\SignatureController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -76,6 +78,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/archives/{archive}', [ArchiveController::class, 'show']);
         Route::post('/incoming-letters/{incoming_letter}/archive', [IncomingLetterController::class, 'archive']);
         Route::post('/outgoing-letters/{outgoing_letter}/archive', [OutgoingLetterController::class, 'archive']);
+
+        // Role-aware reports and Excel exports, all from real data.
+        Route::get('/reports/summary', [ReportController::class, 'summary']);
+        Route::get('/reports/monthly', [ReportController::class, 'monthly']);
+        Route::get('/exports/incoming-letters', [ExportController::class, 'incomingLetters']);
+        Route::get('/exports/outgoing-letters', [ExportController::class, 'outgoingLetters']);
 
     // Admin-only user registry, creation, deletion, and approval queue.
     Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {

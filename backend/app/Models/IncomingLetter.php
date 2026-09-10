@@ -114,6 +114,20 @@ class IncomingLetter extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * Role visibility shared by listings, reports, and exports.
+     * Kepala Sekolah only sees letters carrying a disposition
+     * addressed to them.
+     */
+    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, \App\Models\User $user): void
+    {
+        if ($user->hasRole('admin', 'staf_tu')) {
+            return;
+        }
+
+        $query->whereHas('dispositions', fn ($q) => $q->where('to_user_id', $user->id));
+    }
+
     public function hasFile(): bool
     {
         return $this->file_path !== null;

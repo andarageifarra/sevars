@@ -168,3 +168,12 @@ D:\SEVARS\
   letter archive actions). UI: `/app/arsip` tabbed workspace (archive
   registry + master-data tabs for admin/staf), `/app/arsip/:id`
   detail, shared archive modal on both letter detail pages.
+- **phase-9**: reports + Excel export (no schema changes).
+  Role-aware `GET /reports/summary` (admin system, staf operational,
+  kepala approval-only) + `GET /reports/monthly` (clamped 1–12, id-ID
+  labels) from real aggregates; shared `visibleTo` scopes on letters.
+  Excel via PhpSpreadsheet (`.xlsx` stream, Indonesian labels, frozen
+  header, chunked queries): incoming + outgoing exports honoring the
+  same visibility/filters as listings. UI: `/app/laporan` with
+  role-shaped StatCards, Chart.js monthly bar + status doughnut
+  (vue-chartjs, lazy chunk), export panel with status filter.

@@ -113,7 +113,7 @@ const router = createRouter({
           path: 'laporan',
           name: 'laporan',
           meta: { title: 'Laporan', subtitle: 'Rekapitulasi berbasis data aktual', roles: ALL_ROLES },
-          component: () => import('@/views/ModulePlaceholder.vue'),
+          component: () => import('@/views/ReportsView.vue'),
         },
         {
           path: 'pengaturan',

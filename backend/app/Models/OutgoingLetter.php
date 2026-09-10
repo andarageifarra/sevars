@@ -139,6 +139,19 @@ class OutgoingLetter extends Model
         static::deleting(fn (OutgoingLetter $letter) => $letter->archive()->delete());
     }
 
+    /**
+     * Role visibility shared by listings, reports, and exports.
+     * Kepala Sekolah only sees post-review letters.
+     */
+    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, \App\Models\User $user): void
+    {
+        if ($user->hasRole('admin', 'staf_tu')) {
+            return;
+        }
+
+        $query->whereIn('status', \App\Policies\OutgoingLetterPolicy::kepalaVisibleStatuses());
+    }
+
     public function isEditable(): bool
     {
         return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_REJECTED], true);
