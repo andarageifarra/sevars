@@ -1,0 +1,112 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import AppShell from '@/layouts/AppShell.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const ALL_ROLES = ['admin', 'staf_tu', 'kepala_sekolah']
+const OPERATIONAL = ['admin', 'staf_tu']
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/',
+      redirect: () => {
+        const auth = useAuthStore()
+        return auth.isAuthenticated ? '/app/dashboard' : '/login'
+      },
+    },
+    {
+      path: '/login',
+      name: 'login',
+      meta: { guestOnly: true, title: 'Masuk' },
+      component: () => import('@/views/LoginPlaceholder.vue'),
+    },
+    {
+      path: '/app',
+      component: AppShell,
+      meta: { requiresAuth: true },
+      children: [
+        { path: '', redirect: '/app/dashboard' },
+        {
+          path: 'dashboard',
+          name: 'dashboard',
+          meta: { title: 'Dashboard', subtitle: 'Ringkasan aktivitas SEVARS', roles: ALL_ROLES },
+          component: () => import('@/views/DashboardPlaceholder.vue'),
+        },
+        {
+          path: 'surat-masuk',
+          name: 'surat-masuk',
+          meta: { title: 'Surat Masuk', subtitle: 'Pencatatan, disposisi, dan arsip', roles: OPERATIONAL },
+          component: () => import('@/views/ModulePlaceholder.vue'),
+        },
+        {
+          path: 'surat-keluar',
+          name: 'surat-keluar',
+          meta: { title: 'Surat Keluar', subtitle: 'Draf, review, persetujuan, dan penandatanganan', roles: ALL_ROLES },
+          component: () => import('@/views/ModulePlaceholder.vue'),
+        },
+        {
+          path: 'template-surat',
+          name: 'template-surat',
+          meta: { title: 'Template Surat', subtitle: 'Kelola pola surat resmi sekolah', roles: OPERATIONAL },
+          component: () => import('@/views/ModulePlaceholder.vue'),
+        },
+        {
+          path: 'arsip',
+          name: 'arsip',
+          meta: { title: 'Arsip', subtitle: 'Arsip aktif, inaktif, dan retensi', roles: ALL_ROLES },
+          component: () => import('@/views/ModulePlaceholder.vue'),
+        },
+        {
+          path: 'laporan',
+          name: 'laporan',
+          meta: { title: 'Laporan', subtitle: 'Rekapitulasi berbasis data aktual', roles: ALL_ROLES },
+          component: () => import('@/views/ModulePlaceholder.vue'),
+        },
+        {
+          path: 'pengaturan',
+          name: 'pengaturan',
+          meta: { title: 'Pengaturan', subtitle: 'Konfigurasi sistem dan akun', roles: ['admin'] },
+          component: () => import('@/views/ModulePlaceholder.vue'),
+        },
+        {
+          path: 'preview',
+          name: 'design-preview',
+          meta: { title: 'Pratinjau Komponen', subtitle: 'Internal — fondasi visual', roles: ALL_ROLES },
+          component: () => import('@/views/DesignPreview.vue'),
+        },
+      ],
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      meta: { title: 'Halaman tidak ditemukan' },
+      component: () => import('@/views/NotFound.vue'),
+    },
+  ],
+  scrollBehavior() {
+    return { top: 0 }
+  },
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+  if (!auth.initialized) await auth.init()
+
+  if (to.meta.requiresAuth && !auth.isAuthenticated) {
+    return { path: '/login', query: { next: to.fullPath } }
+  }
+
+  if (to.meta.guestOnly && auth.isAuthenticated) {
+    return { path: '/app/dashboard' }
+  }
+
+  const roles = to.meta.roles
+  if (Array.isArray(roles) && auth.isAuthenticated && !auth.hasRole(...roles)) {
+    return { path: '/app/dashboard' }
+  }
+
+  return true
+})
+
+export default router

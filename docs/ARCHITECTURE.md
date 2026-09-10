@@ -78,3 +78,16 @@ D:\SEVARS\
   `POST /logout`, `POST /logout-all`. Backend authorization via `role`
   middleware + `UserPolicy` + gates (`manage-users`, `approve-users`, `role`).
   Seed: 3 roles + 4 SMKN 11 dev accounts (see `UserSeeder`).
+- **phase-2**: global design system + responsive app shell.
+  Tokens: `frontend/src/assets/tokens.css` (brand blue, navy/slate sidebar,
+  semantic green/amber/red/cyan; type, spacing, radius, shadow, transition
+  scales). Base layer: `src/style.css`. Components: `src/components/`
+  (Button, IconButton, Input, Select, Textarea, SearchInput, StatusBadge,
+  DataTable + MobileDataCard, Pagination, Modal, ConfirmDialog, EmptyState,
+  Skeleton, Toast, Dropdown, Tabs, Tooltip, FileUploader, DocumentPreview,
+  WorkflowStepper, StatCard, PageHeader). Shell: `src/layouts/` (dark navy
+  sidebar + topbar + content, max 75rem). Sidebar: drawer <768px, icon rail
+  768–1023px, collapsible full rail ≥1024px; role-filtered nav (same 3 roles).
+  Router: `/login` placeholder, `/app/*` guarded placeholders, internal
+  `/app/preview` component showcase. API: axios client on
+  `VITE_API_BASE_URL` + Pinia auth store wired to Phase 1 tokens.
