@@ -10,6 +10,7 @@ defineProps({
   required: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   placeholder: { type: String, default: 'Pilih…' },
+  hideLabel: { type: Boolean, default: false },
 })
 
 defineEmits(['update:modelValue', 'change'])
@@ -19,7 +20,7 @@ const fieldId = useId()
 
 <template>
   <div class="sev-field">
-    <label v-if="label" :for="fieldId" class="sev-field__label">
+    <label v-if="label" :for="fieldId" class="sev-field__label" :class="{ 'sr-only': hideLabel }">
       {{ label }}
       <span v-if="required" class="sev-field__required" aria-hidden="true">*</span>
     </label>
@@ -46,6 +47,10 @@ const fieldId = useId()
 </template>
 
 <style scoped>
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+}
 .sev-field { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
 .sev-field__label { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-primary); }
 .sev-field__required { color: var(--danger); }

@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\IncomingLetterFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class IncomingLetter extends Model
+{
+    /** @use HasFactory<IncomingLetterFactory> */
+    use HasFactory;
+
+    // Lifecycle: Pencatatan → Disposisi → Proses → (Arsip, later phase).
+    public const STATUS_REGISTERED = 'registered';
+
+    public const STATUS_DISPOSED = 'disposed';
+
+    public const STATUS_IN_PROGRESS = 'in_progress';
+
+    public const STATUS_ARCHIVED = 'archived';
+
+    public const PRIORITY_NORMAL = 'normal';
+
+    public const PRIORITY_IMPORTANT = 'important';
+
+    public const PRIORITY_URGENT = 'urgent';
+
+    /**
+     * @return string[]
+     */
+    public static function allowedStatuses(): array
+    {
+        return [
+            self::STATUS_REGISTERED,
+            self::STATUS_DISPOSED,
+            self::STATUS_IN_PROGRESS,
+            self::STATUS_ARCHIVED,
+        ];
+    }
+
+    /**
+     * @return string[]
+     */
+    public static function allowedPriorities(): array
+    {
+        return [
+            self::PRIORITY_NORMAL,
+            self::PRIORITY_IMPORTANT,
+            self::PRIORITY_URGENT,
+        ];
+    }
+
+    /**
+     * User-controlled fields. Status and file metadata are system-managed.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'registration_number',
+        'letter_number',
+        'letter_date',
+        'received_date',
+        'sender',
+        'subject',
+        'description',
+        'priority',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'letter_date' => 'date',
+            'received_date' => 'date',
+        ];
+    }
+
+    /**
+     * @return HasMany<Disposition, $this>
+     */
+    public function dispositions(): HasMany
+    {
+        return $this->hasMany(Disposition::class)->orderByDesc('id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function hasFile(): bool
+    {
+        return $this->file_path !== null;
+    }
+}

@@ -41,7 +41,25 @@ const router = createRouter({
           path: 'surat-masuk',
           name: 'surat-masuk',
           meta: { title: 'Surat Masuk', subtitle: 'Pencatatan, disposisi, dan arsip', roles: OPERATIONAL },
-          component: () => import('@/views/ModulePlaceholder.vue'),
+          component: () => import('@/views/letters/IncomingList.vue'),
+        },
+        {
+          path: 'surat-masuk/baru',
+          name: 'surat-masuk-baru',
+          meta: { title: 'Catat Surat Masuk', subtitle: 'Pencatatan surat baru', roles: ['staf_tu'] },
+          component: () => import('@/views/letters/IncomingForm.vue'),
+        },
+        {
+          path: 'surat-masuk/:id',
+          name: 'surat-masuk-detail',
+          meta: { title: 'Detail Surat Masuk', subtitle: 'Informasi surat dan disposisi', roles: ALL_ROLES },
+          component: () => import('@/views/letters/IncomingDetail.vue'),
+        },
+        {
+          path: 'surat-masuk/:id/ubah',
+          name: 'surat-masuk-ubah',
+          meta: { title: 'Ubah Surat Masuk', subtitle: 'Perbarui catatan surat', roles: ['staf_tu'] },
+          component: () => import('@/views/letters/IncomingForm.vue'),
         },
         {
           path: 'surat-keluar',

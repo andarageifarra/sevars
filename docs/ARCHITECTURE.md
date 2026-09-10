@@ -107,3 +107,17 @@ D:\SEVARS\
   Staf TU and Kepala Sekolah see honest empty states for Phase 5+
   document modules plus quick links to existing routes. No fake counts,
   no activity log invented. Service layer: `src/api/users.js`.
+- **phase-5**: surat masuk + disposisi (Pencatatan → Disposisi → Proses).
+  Tables: `incoming_letters` (unique registration_number, letter meta,
+  priority, system-managed status, private file metadata, created_by) +
+  `dispositions` (letter FK cascade, from/to users, instruction, note,
+  forward-only pending → in_progress → completed). Statuses advance
+  automatically via disposition events; archive transitions are Phase 8+.
+  Files: validated (pdf/doc/docx/jpg/png, 10 MB), hashed storage names
+  on the private disk, authorized download only. Policies:
+  Staf TU manages letters/dispositions, Admin oversight view-only,
+  Kepala scoped to own dispositions. Endpoints under `/api/v1`
+  (incoming-letters CRUD + file, nested dispositions, respond, recipients).
+  UI: `/app/surat-masuk` list (search/filter/sort/paginate, table →
+  cards), form (create/edit + upload), detail (metadata, PDF blob
+  preview, download, full disposition workflow UI).

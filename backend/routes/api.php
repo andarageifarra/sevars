@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\DispositionController;
+use App\Http\Controllers\Api\V1\IncomingLetterController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +27,18 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout-all', [AuthController::class, 'logoutAll']);
         Route::get('/users/{user}', [UserController::class, 'show']);
         Route::match(['put', 'patch'], '/users/{user}', [UserController::class, 'update']);
+        Route::get('/recipients', [UserController::class, 'recipients']);
+
+        // Surat Masuk + Disposisi. Mutation authorization lives in
+        // FormRequests and policies, never in the frontend.
+        Route::apiResource('incoming-letters', IncomingLetterController::class)
+            ->parameters(['incoming-letters' => 'incoming_letter']);
+        Route::get('/incoming-letters/{incoming_letter}/file', [IncomingLetterController::class, 'download']);
+        Route::get('/incoming-letters/{incoming_letter}/dispositions', [DispositionController::class, 'index']);
+        Route::post('/incoming-letters/{incoming_letter}/dispositions', [DispositionController::class, 'store']);
+        Route::patch('/dispositions/{disposition}', [DispositionController::class, 'update']);
+        Route::patch('/dispositions/{disposition}/respond', [DispositionController::class, 'respond']);
+        Route::delete('/dispositions/{disposition}', [DispositionController::class, 'destroy']);
     });
 
     // Admin-only user registry, creation, deletion, and approval queue.

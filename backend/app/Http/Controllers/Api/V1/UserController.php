@@ -14,6 +14,29 @@ use Illuminate\Support\Facades\Gate;
 class UserController extends Controller
 {
     /**
+     * Active accounts eligible as disposition recipients.
+     * Any authenticated user may list them (id + name only);
+     * assignment authorization stays in DispositionPolicy.
+     */
+    public function recipients(): JsonResponse
+    {
+        $users = User::with('role')
+            ->where('status', User::STATUS_ACTIVE)
+            ->orderBy('name')
+            ->get(['id', 'name', 'position', 'role_id']);
+
+        return response()->json([
+            'data' => $users->map(fn (User $user) => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'position' => $user->position,
+                'role' => $user->role?->slug,
+                'role_name' => $user->role?->name,
+            ]),
+        ]);
+    }
+
+    /**
      * Paginated user registry with optional status filter and search.
      */
     public function index(Request $request): JsonResponse

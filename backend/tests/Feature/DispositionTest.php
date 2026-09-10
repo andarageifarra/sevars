@@ -1,0 +1,219 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Disposition;
+use App\Models\IncomingLetter;
+use App\Models\Role;
+use App\Models\User;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class DispositionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $staf;
+
+    private User $kepala;
+
+    private User $stranger;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RoleSeeder::class);
+
+        $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
+        $this->kepala = $this->makeUser(Role::KEPALA_SEKOLAH, 'kepala@example.com');
+        $this->stranger = $this->makeUser(Role::KEPALA_SEKOLAH, 'stranger@example.com');
+    }
+
+    private function makeUser(string $roleSlug, string $email, array $overrides = []): User
+    {
+        return User::factory()->create(array_merge([
+            'email' => $email,
+            'role_id' => Role::where('slug', $roleSlug)->value('id'),
+            'status' => User::STATUS_ACTIVE,
+        ], $overrides));
+    }
+
+    private function letter(): IncomingLetter
+    {
+        return IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
+    }
+
+    public function test_guest_cannot_access_dispositions(): void
+    {
+        $letter = $this->letter();
+        $this->getJson("/api/v1/incoming-letters/{$letter->id}/dispositions")->assertUnauthorized();
+    }
+
+    public function test_staf_creates_disposition_and_letter_advances(): void
+    {
+        $letter = $this->letter();
+        Sanctum::actingAs($this->staf);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Mohon arahan lebih lanjut.',
+        ])->assertCreated()->assertJsonPath('data.status', Disposition::STATUS_PENDING);
+
+        $this->assertDatabaseHas('dispositions', [
+            'incoming_letter_id' => $letter->id,
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+        ]);
+        $this->assertSame(IncomingLetter::STATUS_DISPOSED, $letter->fresh()->status);
+    }
+
+    public function test_disposition_to_inactive_user_rejected(): void
+    {
+        $letter = $this->letter();
+        $pending = $this->makeUser(Role::STAF_TU, 'pending@example.com', ['status' => User::STATUS_PENDING]);
+        Sanctum::actingAs($this->staf);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $pending->id,
+            'instruction' => 'Coba.',
+        ])->assertUnprocessable()->assertJsonValidationErrors('to_user_id');
+    }
+
+    public function test_kepala_cannot_create_disposition(): void
+    {
+        $letter = $this->letter();
+        Sanctum::actingAs($this->kepala);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $this->staf->id,
+            'instruction' => 'Coba.',
+        ])->assertForbidden();
+    }
+
+    public function test_recipient_views_but_stranger_cannot(): void
+    {
+        $letter = $this->letter();
+        $disp = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Mohon arahan.',
+            'status' => Disposition::STATUS_PENDING,
+        ]);
+
+        Sanctum::actingAs($this->kepala);
+        $this->getJson("/api/v1/incoming-letters/{$letter->id}/dispositions")
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $disp->id);
+
+        Sanctum::actingAs($this->stranger);
+        $this->getJson("/api/v1/incoming-letters/{$letter->id}/dispositions")->assertForbidden();
+    }
+
+    public function test_recipient_respond_flow_with_transition_rules(): void
+    {
+        $letter = $this->letter();
+
+        // Create through the API so the letter follows the real flow.
+        Sanctum::actingAs($this->staf);
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Mohon arahan.',
+        ])->assertCreated();
+        $this->assertSame(IncomingLetter::STATUS_DISPOSED, $letter->fresh()->status);
+
+        $disp = Disposition::where('incoming_letter_id', $letter->id)->firstOrFail();
+        Sanctum::actingAs($this->kepala);
+
+        // Same-state response is not a forward transition.
+        $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", ['status' => 'pending'])
+            ->assertUnprocessable();
+
+        // Completing requires a note.
+        $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", ['status' => 'completed'])
+            ->assertUnprocessable()->assertJsonValidationErrors('note');
+
+        $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", ['status' => 'in_progress'])
+            ->assertOk()->assertJsonPath('data.status', 'in_progress');
+        $this->assertSame(IncomingLetter::STATUS_IN_PROGRESS, $letter->fresh()->status);
+
+        $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", [
+            'status' => 'completed',
+            'note' => 'Sudah ditindaklanjuti.',
+        ])->assertOk()->assertJsonPath('data.status', 'completed');
+
+        $fresh = $disp->fresh();
+        $this->assertSame('Sudah ditindaklanjuti.', $fresh->note);
+        $this->assertNotNull($fresh->responded_at);
+
+        // Completed is terminal — even the recipient is stopped by policy.
+        $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", ['status' => 'in_progress'])
+            ->assertForbidden();
+    }
+
+    public function test_stranger_cannot_respond(): void
+    {
+        $letter = $this->letter();
+        $disp = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Mohon arahan.',
+            'status' => Disposition::STATUS_PENDING,
+        ]);
+        Sanctum::actingAs($this->stranger);
+
+        $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", ['status' => 'in_progress'])
+            ->assertForbidden();
+    }
+
+    public function test_sender_edits_instruction_only_while_pending(): void
+    {
+        $letter = $this->letter();
+        $disp = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Awal.',
+            'status' => Disposition::STATUS_PENDING,
+        ]);
+
+        Sanctum::actingAs($this->staf);
+        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Revisi.'])
+            ->assertOk();
+        $this->assertSame('Revisi.', $disp->fresh()->instruction);
+
+        // Recipient cannot rewrite the instruction.
+        Sanctum::actingAs($this->kepala);
+        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Diubah penerima.'])
+            ->assertForbidden();
+
+        // After processing starts, the instruction is frozen.
+        $disp->forceFill(['status' => Disposition::STATUS_IN_PROGRESS])->save();
+        Sanctum::actingAs($this->staf);
+        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Terlambat.'])
+            ->assertForbidden();
+    }
+
+    public function test_sender_withdraws_only_while_pending(): void
+    {
+        $letter = $this->letter();
+        $disp = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Awal.',
+            'status' => Disposition::STATUS_PENDING,
+        ]);
+
+        Sanctum::actingAs($this->staf);
+        $this->deleteJson("/api/v1/dispositions/{$disp->id}")->assertOk();
+        $this->assertDatabaseMissing('dispositions', ['id' => $disp->id]);
+
+        $disp2 = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Kedua.',
+            'status' => Disposition::STATUS_IN_PROGRESS,
+        ]);
+        $this->deleteJson("/api/v1/dispositions/{$disp2->id}")->assertForbidden();
+    }
+}
