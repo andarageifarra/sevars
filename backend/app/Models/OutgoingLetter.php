@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Models;
+
+use Database\Factories\OutgoingLetterFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class OutgoingLetter extends Model
+{
+    /** @use HasFactory<OutgoingLetterFactory> */
+    use HasFactory;
+
+    // Template → Draft → Review → (Persetujuan/Issue/Signature/Arsip: Phase 7+).
+    public const STATUS_DRAFT = 'draft';
+
+    public const STATUS_IN_REVIEW = 'in_review';
+
+    public const STATUS_REVIEWED = 'reviewed';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
+    public const STATUS_ISSUED = 'issued';
+
+    public const STATUS_SIGNED = 'signed';
+
+    public const STATUS_ARCHIVED = 'archived';
+
+    /**
+     * @return string[]
+     */
+    public static function allowedStatuses(): array
+    {
+        return [
+            self::STATUS_DRAFT,
+            self::STATUS_IN_REVIEW,
+            self::STATUS_REVIEWED,
+            self::STATUS_APPROVED,
+            self::STATUS_REJECTED,
+            self::STATUS_ISSUED,
+            self::STATUS_SIGNED,
+            self::STATUS_ARCHIVED,
+        ];
+    }
+
+    /**
+     * User-controlled fields. Status, snapshot metadata, and audit
+     * fields are system-managed through workflow endpoints.
+     *
+     * @var list<string>
+     */
+    protected $fillable = [
+        'registration_number',
+        'subject',
+        'content',
+        'priority',
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'placeholder_values' => 'array',
+            'approved_at' => 'datetime',
+            'issued_at' => 'datetime',
+            'signed_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * @return BelongsTo<LetterTemplate, $this>
+     */
+    public function template(): BelongsTo
+    {
+        return $this->belongsTo(LetterTemplate::class, 'template_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * @return HasMany<OutgoingLetterReview, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(OutgoingLetterReview::class)->orderByDesc('id');
+    }
+
+    public function isEditable(): bool
+    {
+        return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_REJECTED], true);
+    }
+
+    public function isSubmittable(): bool
+    {
+        return in_array($this->status, [self::STATUS_DRAFT, self::STATUS_REJECTED], true);
+    }
+}

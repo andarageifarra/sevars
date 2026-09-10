@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DispositionController;
 use App\Http\Controllers\Api\V1\IncomingLetterController;
+use App\Http\Controllers\Api\V1\LetterTemplateController;
+use App\Http\Controllers\Api\V1\OutgoingLetterController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -39,6 +41,15 @@ Route::prefix('v1')->group(function () {
         Route::patch('/dispositions/{disposition}', [DispositionController::class, 'update']);
         Route::patch('/dispositions/{disposition}/respond', [DispositionController::class, 'respond']);
         Route::delete('/dispositions/{disposition}', [DispositionController::class, 'destroy']);
+
+        // Template Surat + Surat Keluar + Review. Mutation authorization
+        // lives in FormRequests and policies, never in the frontend.
+        Route::apiResource('letter-templates', LetterTemplateController::class)
+            ->parameters(['letter-templates' => 'letter_template']);
+        Route::apiResource('outgoing-letters', OutgoingLetterController::class)
+            ->parameters(['outgoing-letters' => 'outgoing_letter']);
+        Route::post('/outgoing-letters/{outgoing_letter}/submit', [OutgoingLetterController::class, 'submit']);
+        Route::post('/outgoing-letters/{outgoing_letter}/review', [OutgoingLetterController::class, 'review']);
     });
 
     // Admin-only user registry, creation, deletion, and approval queue.

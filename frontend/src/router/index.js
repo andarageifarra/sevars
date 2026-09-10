@@ -65,13 +65,31 @@ const router = createRouter({
           path: 'surat-keluar',
           name: 'surat-keluar',
           meta: { title: 'Surat Keluar', subtitle: 'Draf, review, persetujuan, dan penandatanganan', roles: ALL_ROLES },
-          component: () => import('@/views/ModulePlaceholder.vue'),
+          component: () => import('@/views/outgoing/OutgoingList.vue'),
+        },
+        {
+          path: 'surat-keluar/baru',
+          name: 'surat-keluar-baru',
+          meta: { title: 'Buat Surat Keluar', subtitle: 'Draf baru dari template atau bebas', roles: ['staf_tu'] },
+          component: () => import('@/views/outgoing/OutgoingForm.vue'),
+        },
+        {
+          path: 'surat-keluar/:id',
+          name: 'surat-keluar-detail',
+          meta: { title: 'Telaah Surat Keluar', subtitle: 'Naskah, alur, dan aksi', roles: ALL_ROLES },
+          component: () => import('@/views/outgoing/OutgoingDetail.vue'),
+        },
+        {
+          path: 'surat-keluar/:id/ubah',
+          name: 'surat-keluar-ubah',
+          meta: { title: 'Ubah Draf Surat', subtitle: 'Perbarui draf sebelum persetujuan', roles: ['staf_tu'] },
+          component: () => import('@/views/outgoing/OutgoingForm.vue'),
         },
         {
           path: 'template-surat',
           name: 'template-surat',
           meta: { title: 'Template Surat', subtitle: 'Kelola pola surat resmi sekolah', roles: OPERATIONAL },
-          component: () => import('@/views/ModulePlaceholder.vue'),
+          component: () => import('@/views/outgoing/TemplateList.vue'),
         },
         {
           path: 'arsip',

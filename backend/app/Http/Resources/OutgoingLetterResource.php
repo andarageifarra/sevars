@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * @mixin \App\Models\OutgoingLetter
+ */
+class OutgoingLetterResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'registration_number' => $this->registration_number,
+            'letter_number' => $this->letter_number,
+            'subject' => $this->subject,
+            'content' => $this->content,
+            'placeholder_values' => $this->placeholder_values,
+            'template' => $this->whenLoaded('template', fn () => [
+                'id' => $this->template->id,
+                'name' => $this->template->name,
+            ]),
+            'template_name' => $this->template_name,
+            'priority' => $this->priority,
+            'status' => $this->status,
+            'creator' => $this->whenLoaded('creator', fn () => [
+                'id' => $this->creator->id,
+                'name' => $this->creator->name,
+            ]),
+            'reviews' => OutgoingLetterReviewResource::collection($this->whenLoaded('reviews')),
+            'reviews_count' => $this->whenCounted('reviews'),
+            'approved_at' => $this->approved_at?->toIso8601String(),
+            'issued_at' => $this->issued_at?->toIso8601String(),
+            'signed_at' => $this->signed_at?->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
+            'updated_at' => $this->updated_at?->toIso8601String(),
+        ];
+    }
+}

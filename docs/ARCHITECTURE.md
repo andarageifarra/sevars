@@ -121,3 +121,19 @@ D:\SEVARS\
   UI: `/app/surat-masuk` list (search/filter/sort/paginate, table →
   cards), form (create/edit + upload), detail (metadata, PDF blob
   preview, download, full disposition workflow UI).
+- **phase-6**: template surat + surat keluar + review workspace
+  (Template → Draft → Review; Approval/Issue/Signature/Arsip: Phase 7+).
+  Tables: `letter_templates` (name, category, type, body, extracted
+  {{placeholders}}, status) + `outgoing_letters` (registration/letter
+  numbers, subject, content snapshot, placeholder values, template
+  snapshot, priority, 8-state status, audit timestamps) +
+  `outgoing_letter_reviews` (append-only history). Snapshot rule enforced
+  by design: template edits/deletes never touch existing letters.
+  Placeholders substituted server-side; unknown keys rejected. Policies:
+  Staf TU drafts/manages, Admin + Staf TU peer-review (never own draft),
+  Kepala sees post-review letters (Phase 7 queue-ready). Endpoints under
+  `/api/v1` (templates CRUD, letters CRUD + submit + review). UI:
+  `/app/template-surat` registry with editor + live preview,
+  `/app/surat-keluar` list, form (template picker + dynamic placeholder
+  inputs + preview), detail as review workspace (paper pane + stepper +
+  metadata/actions panel + review history).
