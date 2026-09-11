@@ -38,7 +38,7 @@ defineProps({
   overflow-x: auto;
 }
 .sev-step {
-  display: flex; gap: var(--space-sm); align-items: flex-start;
+  display: flex; flex-direction: column; gap: var(--space-xs); align-items: flex-start;
   flex: 1 1 0; min-width: 8rem;
   padding: var(--space-sm) var(--space-md) var(--space-sm) 0;
   position: relative;
@@ -46,7 +46,7 @@ defineProps({
 .sev-step:not(:last-child)::after {
   content: '';
   position: absolute;
-  top: 1.375rem; left: 2.25rem; right: 0.25rem;
+  top: calc(var(--space-sm) + 0.875rem); left: 2.25rem; right: 0.25rem;
   border-top: 2px solid var(--border);
 }
 .sev-step.is-done:not(:last-child)::after { border-top-color: var(--success); }
@@ -68,7 +68,7 @@ defineProps({
 .sev-step.is-current .sev-step__label { color: var(--primary-active); font-weight: var(--font-semibold); }
 .sev-step__desc { font-size: var(--text-xs); color: var(--text-muted); }
 @media (max-width: 768px) {
-  .sev-step { min-width: 7rem; }
+  .sev-step { min-width: 5.5rem; }
   .sev-step__desc { display: none; }
 }
 </style>

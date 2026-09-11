@@ -67,18 +67,16 @@ defineProps({
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-lg);
   padding: var(--space-xl) var(--space-md);
   min-width: 0;
 }
-.sev-auth__mobile-brand { display: flex; }
+.sev-auth__mobile-brand { display: flex; margin-bottom: var(--space-lg); }
 .sev-auth__brand { display: inline-flex; align-items: center; gap: var(--space-sm); text-decoration: none; }
 .sev-auth__brand-text { display: flex; flex-direction: column; line-height: var(--leading-tight); }
 .sev-auth__brand-text strong { font-size: var(--text-lg); letter-spacing: 0.06em; }
 .sev-auth__brand--light .sev-auth__brand-text strong { color: var(--text-primary); }
 .sev-auth__brand--light .sev-auth__brand-text small { color: var(--text-muted); font-size: var(--text-xs); }
-.sev-auth__card { width: 100%; max-width: 27rem; padding: var(--space-xl); }
+.sev-auth__card { width: 100%; max-width: 27rem; padding: var(--space-xl); margin: auto 0; }
 .sev-auth__subtitle { margin-top: var(--space-xs); margin-bottom: var(--space-lg); }
 
 @media (min-width: 1024px) {

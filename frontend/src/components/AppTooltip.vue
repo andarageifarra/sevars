@@ -23,7 +23,6 @@ defineProps({
   background: var(--sidebar);
   border-radius: var(--radius-sm);
   padding: 0.375rem 0.625rem;
-  white-space: nowrap;
   max-width: 16rem;
   white-space: normal;
   width: max-content;

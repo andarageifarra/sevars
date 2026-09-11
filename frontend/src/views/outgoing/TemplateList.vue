@@ -308,6 +308,7 @@ onMounted(() => fetchTemplates(1))
 }
 @media (max-width: 768px) {
   .sev-editor { grid-template-columns: 1fr; }
+  .sev-editor__grid { grid-template-columns: 1fr; }
   .sev-toolbar { grid-template-columns: 1fr; }
 }
 </style>

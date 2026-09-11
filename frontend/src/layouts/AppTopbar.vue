@@ -148,6 +148,7 @@ async function handleLogout() {
 }
 @media (max-width: 480px) {
   .sev-topbar { padding: 0 var(--space-md); }
+  .sev-topbar__subtitle { display: none; }
   .sev-user-btn__text { display: none; }
   .sev-user-btn__chevron { display: none; }
 }

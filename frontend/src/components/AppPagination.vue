@@ -76,7 +76,7 @@ const rangeText = computed(() => {
 .sev-pagination__controls { display: flex; align-items: center; gap: var(--space-xs); }
 .sev-page-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 2.25rem; height: 2.25rem; padding: 0 0.5rem;
+  min-width: 2.5rem; height: 2.5rem; padding: 0 0.5rem;
   font-size: var(--text-sm); font-weight: var(--font-medium);
   color: var(--text-secondary);
   background: var(--surface);

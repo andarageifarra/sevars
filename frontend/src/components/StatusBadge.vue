@@ -32,6 +32,9 @@ const toneClass = computed(() => {
   border-radius: var(--radius-pill);
   border: 1px solid transparent;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sev-badge__dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: currentColor; }
 .sev-badge--neutral { background: var(--surface-muted); color: var(--text-secondary); border-color: var(--border); }

@@ -113,6 +113,7 @@ function isActive(to) {
               class="sev-nav__link"
               :class="{ 'is-active': isActive(item.to) }"
               :aria-current="isActive(item.to) ? 'page' : undefined"
+              :aria-label="item.label"
               :title="collapsed ? item.label : undefined"
               @click="$emit('close-mobile')"
             >

@@ -192,3 +192,11 @@ D:\SEVARS\
   (admin audit table), `/app/pengaturan` (admin info + backup),
   `/app/profil` (rounded avatar, self edit + password change),
   sidebar Sistem extended, topbar split Profil/Pengaturan.
+- **phase-11**: full responsive optimization (no features).
+  Static audit (grids, nowrap, min-widths, touch targets) + headless
+  Edge screenshots of 9 routes × 1440/768/390 (35 shots, zero page
+  overflow, zero console errors, all inspected). Fixes: workflow
+  stepper connectors no longer strike through labels (column layout),
+  template editor grid collapses, topbar subtitle hidden ≤480px,
+  auth safe-centering (no clipped overflow), icon-rail nav labels,
+  larger pagination targets, badge/tooltip overflow guards.
