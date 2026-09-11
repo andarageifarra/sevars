@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\V1\ArchiveController;
+use App\Http\Controllers\Api\V1\ActivityLogController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\ClassificationCodeController;
 use App\Http\Controllers\Api\V1\DispositionController;
@@ -11,6 +13,7 @@ use App\Http\Controllers\Api\V1\LetterTemplateController;
 use App\Http\Controllers\Api\V1\OutgoingLetterController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\RetentionController;
+use App\Http\Controllers\Api\V1\RoleController;
 use App\Http\Controllers\Api\V1\SignatureController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\VerifyController;
@@ -38,6 +41,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/users/{user}', [UserController::class, 'show']);
         Route::match(['put', 'patch'], '/users/{user}', [UserController::class, 'update']);
         Route::get('/recipients', [UserController::class, 'recipients']);
+        Route::get('/roles', [RoleController::class, 'index']);
 
         // Surat Masuk + Disposisi. Mutation authorization lives in
         // FormRequests and policies, never in the frontend.
@@ -94,6 +98,14 @@ Route::prefix('v1')->group(function () {
         Route::patch('/users/{user}/reject', [UserController::class, 'reject']);
         Route::patch('/users/{user}/suspend', [UserController::class, 'suspend']);
         Route::patch('/users/{user}/reactivate', [UserController::class, 'reactivate']);
+
+        // Audit trail and database backups.
+        Route::get('/activity-logs', [ActivityLogController::class, 'index']);
+        Route::get('/activity-logs/actions', [ActivityLogController::class, 'actions']);
+        Route::get('/backups', [BackupController::class, 'index']);
+        Route::post('/backups', [BackupController::class, 'store']);
+        Route::get('/backups/{filename}', [BackupController::class, 'download']);
+        Route::delete('/backups/{filename}', [BackupController::class, 'destroy']);
     });
     });
 

@@ -177,3 +177,18 @@ D:\SEVARS\
   same visibility/filters as listings. UI: `/app/laporan` with
   role-shaped StatCards, Chart.js monthly bar + status doughnut
   (vue-chartjs, lazy chunk), export panel with status filter.
+- **phase-10**: users + activity logs + backup + settings + profile.
+  Table: `activity_logs` (actor nullable FK, action, morph subject,
+  description, IP). Best-effort `ActivityLogger` (never breaks the
+  action; explicit actor for guest flows) instrumented across auth,
+  users, letters, dispositions, templates, signing, masters, backups.
+  Admin-only log registry (search/action filter, `/actions` list).
+  Pure-PHP `BackupService` (mysqldump subprocess fails under the dev
+  server — WSA 10106; PDO dump is deterministic everywhere):
+  timestamped `.sql` in private storage, strict filename allowlist
+  (no traversal), admin-only list/create/download/delete. New minimal
+  `GET /roles` reference endpoint. UI: `/app/pengguna` (admin CRUD +
+  approve/suspend lifecycle, self-protection), `/app/aktivitas`
+  (admin audit table), `/app/pengaturan` (admin info + backup),
+  `/app/profil` (rounded avatar, self edit + password change),
+  sidebar Sistem extended, topbar split Profil/Pengaturan.

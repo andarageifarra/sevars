@@ -9,6 +9,7 @@ use App\Http\Requests\UpdateDispositionRequest;
 use App\Http\Resources\DispositionResource;
 use App\Models\Disposition;
 use App\Models\IncomingLetter;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
 
@@ -49,6 +50,8 @@ class DispositionController extends Controller
 
         $disposition->load(['fromUser', 'toUser']);
 
+        ActivityLogger::log('dispositions.create', $disposition, "Disposisi ke {$disposition->toUser->name} dibuat.");
+
         return response()->json([
             'message' => 'Disposisi dibuat.',
             'data' => new DispositionResource($disposition),
@@ -59,6 +62,8 @@ class DispositionController extends Controller
     {
         $disposition->update(['instruction' => $request->string('instruction')->toString()]);
         $disposition->load(['fromUser', 'toUser']);
+
+        ActivityLogger::log('dispositions.update', $disposition, 'Instruksi disposisi diperbarui.');
 
         return response()->json([
             'message' => 'Disposisi diperbarui.',
@@ -95,6 +100,8 @@ class DispositionController extends Controller
 
         $disposition->load(['fromUser', 'toUser']);
 
+        ActivityLogger::log('dispositions.respond', $disposition, "Disposisi diproses ke status {$target}.");
+
         return response()->json([
             'message' => 'Disposisi diproses.',
             'data' => new DispositionResource($disposition),
@@ -104,6 +111,7 @@ class DispositionController extends Controller
     public function destroy(Disposition $disposition): JsonResponse
     {
         Gate::authorize('delete', $disposition);
+        ActivityLogger::log('dispositions.delete', $disposition, 'Disposisi ditarik.');
         $disposition->delete();
 
         return response()->json([

@@ -7,6 +7,7 @@ use App\Http\Requests\StoreRetentionRequest;
 use App\Http\Requests\UpdateRetentionRequest;
 use App\Http\Resources\RetentionResource;
 use App\Models\Retention;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -41,6 +42,8 @@ class RetentionController extends Controller
         $retention->refresh();
         $retention->load('classificationCode');
 
+        ActivityLogger::log('retentions.create', $retention, "Jadwal “{$retention->name}” dibuat.");
+
         return response()->json([
             'message' => 'Jadwal retensi dibuat.',
             'data' => new RetentionResource($retention),
@@ -62,6 +65,8 @@ class RetentionController extends Controller
         $retention->update($request->validated());
         $retention->load('classificationCode');
 
+        ActivityLogger::log('retentions.update', $retention, "Jadwal “{$retention->name}” diperbarui.");
+
         return response()->json([
             'message' => 'Jadwal retensi diperbarui.',
             'data' => new RetentionResource($retention),
@@ -71,6 +76,8 @@ class RetentionController extends Controller
     public function destroy(Retention $retention): JsonResponse
     {
         Gate::authorize('delete', $retention);
+
+        ActivityLogger::log('retentions.delete', $retention, "Jadwal “{$retention->name}” dihapus.");
 
         // Existing archives keep their snapshotted schedule.
         $retention->delete();

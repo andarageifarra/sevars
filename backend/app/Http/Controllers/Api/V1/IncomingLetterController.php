@@ -10,6 +10,7 @@ use App\Http\Resources\ArchiveResource;
 use App\Http\Resources\IncomingLetterResource;
 use App\Models\IncomingLetter;
 use App\Services\ArchiveService;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +77,8 @@ class IncomingLetterController extends Controller
         $letter->refresh();
         $letter->load('creator');
 
+        ActivityLogger::log('incoming-letters.create', $letter, "Surat masuk {$letter->registration_number} dicatat.");
+
         return response()->json([
             'message' => 'Surat masuk dicatat.',
             'data' => new IncomingLetterResource($letter),
@@ -112,6 +115,8 @@ class IncomingLetterController extends Controller
 
         $incoming_letter->load('creator');
 
+        ActivityLogger::log('incoming-letters.update', $incoming_letter, "Surat masuk {$incoming_letter->registration_number} diperbarui.");
+
         return response()->json([
             'message' => 'Surat masuk diperbarui.',
             'data' => new IncomingLetterResource($incoming_letter),
@@ -122,6 +127,7 @@ class IncomingLetterController extends Controller
     {
         Gate::authorize('delete', $incoming_letter);
 
+        ActivityLogger::log('incoming-letters.delete', $incoming_letter, "Surat masuk {$incoming_letter->registration_number} dihapus.");
         $this->deleteFile($incoming_letter);
         $incoming_letter->delete();
 
@@ -148,6 +154,8 @@ class IncomingLetterController extends Controller
         });
 
         $archive->load(['category', 'classificationCode', 'retention', 'archiver']);
+
+        ActivityLogger::log('incoming-letters.archive', $incoming_letter, "Surat masuk {$incoming_letter->registration_number} diarsipkan.");
 
         return response()->json([
             'message' => 'Surat masuk diarsipkan.',

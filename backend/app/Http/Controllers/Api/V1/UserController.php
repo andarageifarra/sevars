@@ -7,6 +7,7 @@ use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -75,6 +76,8 @@ class UserController extends Controller
 
         $user->load('role');
 
+        ActivityLogger::log('users.create', $user, "Akun {$user->email} dibuat oleh admin.");
+
         return response()->json([
             'message' => 'User created.',
             'data' => new UserResource($user),
@@ -96,6 +99,8 @@ class UserController extends Controller
         $user->update($request->validated());
         $user->load('role');
 
+        ActivityLogger::log('users.update', $user, "Akun {$user->email} diperbarui.");
+
         return response()->json([
             'message' => 'User updated.',
             'data' => new UserResource($user),
@@ -105,6 +110,7 @@ class UserController extends Controller
     public function destroy(User $user): JsonResponse
     {
         Gate::authorize('delete', $user);
+        ActivityLogger::log('users.delete', $user, "Akun {$user->email} dihapus.");
         $user->tokens()->delete();
         $user->delete();
 
@@ -125,6 +131,8 @@ class UserController extends Controller
         ])->save();
         $user->load('role');
 
+        ActivityLogger::log('users.approve', $user, "Akun {$user->email} disetujui.");
+
         return response()->json([
             'message' => 'User approved.',
             'data' => new UserResource($user),
@@ -136,6 +144,8 @@ class UserController extends Controller
         Gate::authorize('reject', $user);
         $user->update(['status' => User::STATUS_REJECTED]);
         $user->load('role');
+
+        ActivityLogger::log('users.reject', $user, "Pendaftaran {$user->email} ditolak.");
 
         return response()->json([
             'message' => 'User rejected.',
@@ -149,6 +159,8 @@ class UserController extends Controller
         $user->update(['status' => User::STATUS_SUSPENDED]);
         $user->tokens()->delete();
         $user->load('role');
+
+        ActivityLogger::log('users.suspend', $user, "Akun {$user->email} ditangguhkan.");
 
         return response()->json([
             'message' => 'User suspended and sessions revoked.',
@@ -167,6 +179,8 @@ class UserController extends Controller
             'approved_at' => now(),
         ])->save();
         $user->load('role');
+
+        ActivityLogger::log('users.reactivate', $user, "Akun {$user->email} diaktifkan kembali.");
 
         return response()->json([
             'message' => 'User reactivated.',

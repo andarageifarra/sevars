@@ -4,10 +4,12 @@ import {
   BarChart3,
   ChevronsLeft,
   FileText,
+  History,
   Inbox,
   LayoutDashboard,
   Send,
   Settings,
+  Users,
   X,
 } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -46,7 +48,11 @@ const sections = [
   },
   {
     label: 'Sistem',
-    items: [{ to: '/app/pengaturan', label: 'Pengaturan', icon: Settings, roles: ['admin'] }],
+    items: [
+      { to: '/app/pengguna', label: 'Pengguna', icon: Users, roles: ['admin'] },
+      { to: '/app/aktivitas', label: 'Aktivitas', icon: History, roles: ['admin'] },
+      { to: '/app/pengaturan', label: 'Pengaturan', icon: Settings, roles: ['admin'] },
+    ],
   },
 ]
 

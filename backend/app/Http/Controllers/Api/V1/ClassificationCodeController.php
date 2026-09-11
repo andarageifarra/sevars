@@ -7,6 +7,7 @@ use App\Http\Requests\StoreClassificationCodeRequest;
 use App\Http\Requests\UpdateClassificationCodeRequest;
 use App\Http\Resources\ClassificationCodeResource;
 use App\Models\ClassificationCode;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -35,6 +36,8 @@ class ClassificationCodeController extends Controller
     {
         $code = ClassificationCode::create($request->validated());
 
+        ActivityLogger::log('classifications.create', $code, "Klasifikasi {$code->code} dibuat.");
+
         return response()->json([
             'message' => 'Kode klasifikasi dibuat.',
             'data' => new ClassificationCodeResource($code),
@@ -55,6 +58,8 @@ class ClassificationCodeController extends Controller
     {
         $classification_code->update($request->validated());
 
+        ActivityLogger::log('classifications.update', $classification_code, "Klasifikasi {$classification_code->code} diperbarui.");
+
         return response()->json([
             'message' => 'Kode klasifikasi diperbarui.',
             'data' => new ClassificationCodeResource($classification_code),
@@ -64,6 +69,8 @@ class ClassificationCodeController extends Controller
     public function destroy(ClassificationCode $classification_code): JsonResponse
     {
         Gate::authorize('delete', $classification_code);
+
+        ActivityLogger::log('classifications.delete', $classification_code, "Klasifikasi {$classification_code->code} dihapus.");
 
         // Archives and retention rules keep history; links null out.
         $classification_code->delete();

@@ -7,6 +7,7 @@ use App\Http\Requests\StoreCategoryRequest;
 use App\Http\Requests\UpdateCategoryRequest;
 use App\Http\Resources\CategoryResource;
 use App\Models\Category;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -35,6 +36,8 @@ class CategoryController extends Controller
     {
         $category = Category::create($request->validated());
 
+        ActivityLogger::log('categories.create', $category, "Kategori “{$category->name}” dibuat.");
+
         return response()->json([
             'message' => 'Kategori dibuat.',
             'data' => new CategoryResource($category),
@@ -55,6 +58,8 @@ class CategoryController extends Controller
     {
         $category->update($request->validated());
 
+        ActivityLogger::log('categories.update', $category, "Kategori “{$category->name}” diperbarui.");
+
         return response()->json([
             'message' => 'Kategori diperbarui.',
             'data' => new CategoryResource($category),
@@ -64,6 +69,8 @@ class CategoryController extends Controller
     public function destroy(Category $category): JsonResponse
     {
         Gate::authorize('delete', $category);
+
+        ActivityLogger::log('categories.delete', $category, "Kategori “{$category->name}” dihapus.");
 
         // Archives keep their history; the category link nulls out.
         $category->delete();

@@ -21,6 +21,7 @@ use App\Models\QrVerification;
 use App\Models\Signature;
 use App\Policies\OutgoingLetterPolicy;
 use App\Services\ArchiveService;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -93,6 +94,8 @@ class OutgoingLetterController extends Controller
         $letter->refresh();
         $letter->load(['creator', 'template']);
 
+        ActivityLogger::log('outgoing-letters.create', $letter, "Draf {$letter->registration_number} dibuat.");
+
         return response()->json([
             'message' => 'Draf surat keluar dibuat.',
             'data' => new OutgoingLetterResource($letter),
@@ -115,6 +118,8 @@ class OutgoingLetterController extends Controller
         $outgoing_letter->update($request->validated());
         $outgoing_letter->load(['creator', 'template']);
 
+        ActivityLogger::log('outgoing-letters.update', $outgoing_letter, "Draf {$outgoing_letter->registration_number} diperbarui.");
+
         return response()->json([
             'message' => 'Draf surat keluar diperbarui.',
             'data' => new OutgoingLetterResource($outgoing_letter),
@@ -124,6 +129,7 @@ class OutgoingLetterController extends Controller
     public function destroy(OutgoingLetter $outgoing_letter): JsonResponse
     {
         Gate::authorize('delete', $outgoing_letter);
+        ActivityLogger::log('outgoing-letters.delete', $outgoing_letter, "Draf {$outgoing_letter->registration_number} dihapus.");
         $outgoing_letter->delete();
 
         return response()->json([
@@ -140,6 +146,8 @@ class OutgoingLetterController extends Controller
 
         $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_IN_REVIEW])->save();
         $outgoing_letter->load(['creator', 'template']);
+
+        ActivityLogger::log('outgoing-letters.submit', $outgoing_letter, "Draf {$outgoing_letter->registration_number} diajukan untuk telaah.");
 
         return response()->json([
             'message' => 'Surat diajukan untuk telaah.',
@@ -165,6 +173,8 @@ class OutgoingLetterController extends Controller
         ])->save();
 
         $outgoing_letter->load(['creator', 'template', 'reviews.reviewer']);
+
+        ActivityLogger::log('outgoing-letters.review', $outgoing_letter, "Telaah {$review->decision} dicatat.");
 
         return response()->json([
             'message' => 'Telaah dicatat.',
@@ -192,6 +202,8 @@ class OutgoingLetterController extends Controller
 
         $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver']);
 
+        ActivityLogger::log('outgoing-letters.approve', $outgoing_letter, "Surat {$outgoing_letter->registration_number} disetujui Kepala Sekolah.");
+
         return response()->json([
             'message' => 'Surat disetujui Kepala Sekolah.',
             'data' => new OutgoingLetterResource($outgoing_letter),
@@ -212,6 +224,8 @@ class OutgoingLetterController extends Controller
 
         $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_REJECTED])->save();
         $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver']);
+
+        ActivityLogger::log('outgoing-letters.reject', $outgoing_letter, "Surat {$outgoing_letter->registration_number} ditolak Kepala Sekolah.");
 
         return response()->json([
             'message' => 'Surat ditolak dan dikembalikan untuk revisi.',
@@ -234,6 +248,8 @@ class OutgoingLetterController extends Controller
         QrVerification::ensureFor($outgoing_letter->id);
 
         $outgoing_letter->load(['creator', 'template', 'qrVerification']);
+
+        ActivityLogger::log('outgoing-letters.issue', $outgoing_letter, "Surat {$outgoing_letter->registration_number} diterbitkan.");
 
         return response()->json([
             'message' => 'Surat diterbitkan dengan nomor resmi.',
@@ -262,6 +278,8 @@ class OutgoingLetterController extends Controller
 
         $outgoing_letter->forceFill(['signing_mode' => $mode])->save();
         $outgoing_letter->load(['creator', 'template', 'signatures.signer']);
+
+        ActivityLogger::log('outgoing-letters.signing', $outgoing_letter, "Putaran tanda tangan {$mode} dimulai.");
 
         return response()->json([
             'message' => 'Putaran tanda tangan internal dimulai.',
@@ -310,6 +328,8 @@ class OutgoingLetterController extends Controller
         });
 
         $archive->load(['category', 'classificationCode', 'retention', 'archiver']);
+
+        ActivityLogger::log('outgoing-letters.archive', $outgoing_letter, "Surat {$outgoing_letter->registration_number} diarsipkan.");
 
         return response()->json([
             'message' => 'Surat keluar diarsipkan.',

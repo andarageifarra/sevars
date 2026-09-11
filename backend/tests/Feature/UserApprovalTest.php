@@ -37,6 +37,14 @@ class UserApprovalTest extends TestCase
         ], $overrides));
     }
 
+    public function test_roles_reference_endpoint(): void
+    {
+        $this->getJson('/api/v1/roles')->assertUnauthorized();
+
+        Sanctum::actingAs($this->staf);
+        $this->getJson('/api/v1/roles')->assertOk()->assertJsonCount(3, 'data');
+    }
+
     public function test_non_admin_cannot_list_users(): void
     {
         Sanctum::actingAs($this->staf);

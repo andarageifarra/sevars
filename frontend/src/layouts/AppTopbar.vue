@@ -1,5 +1,5 @@
 <script setup>
-import { ChevronDown, LogOut, Menu, UserRound } from 'lucide-vue-next'
+import { ChevronDown, LogOut, Menu, Settings, UserRound } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppDropdown from '@/components/AppDropdown.vue'
@@ -72,8 +72,11 @@ async function handleLogout() {
             <strong>{{ auth.user?.name }}</strong>
             <small>{{ auth.user?.email }} · {{ roleLabel }}</small>
           </div>
-          <button type="button" @click="close(); router.push('/app/pengaturan')">
-            <UserRound aria-hidden="true" /> Profil & pengaturan
+          <button type="button" @click="close(); router.push('/app/profil')">
+            <UserRound aria-hidden="true" /> Profil saya
+          </button>
+          <button v-if="auth.hasRole('admin')" type="button" @click="close(); router.push('/app/pengaturan')">
+            <Settings aria-hidden="true" /> Pengaturan
           </button>
           <button type="button" @click="handleLogout">
             <LogOut aria-hidden="true" /> Keluar

@@ -7,6 +7,7 @@ use App\Http\Requests\StoreLetterTemplateRequest;
 use App\Http\Requests\UpdateLetterTemplateRequest;
 use App\Http\Resources\LetterTemplateResource;
 use App\Models\LetterTemplate;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -53,6 +54,8 @@ class LetterTemplateController extends Controller
         $template->refresh();
         $template->load('creator');
 
+        ActivityLogger::log('templates.create', $template, "Template “{$template->name}” dibuat.");
+
         return response()->json([
             'message' => 'Template surat dibuat.',
             'data' => new LetterTemplateResource($template),
@@ -85,6 +88,8 @@ class LetterTemplateController extends Controller
 
         $letter_template->load('creator');
 
+        ActivityLogger::log('templates.update', $letter_template, "Template “{$letter_template->name}” diperbarui.");
+
         return response()->json([
             'message' => 'Template surat diperbarui.',
             'data' => new LetterTemplateResource($letter_template),
@@ -94,6 +99,8 @@ class LetterTemplateController extends Controller
     public function destroy(LetterTemplate $letter_template): JsonResponse
     {
         Gate::authorize('delete', $letter_template);
+
+        ActivityLogger::log('templates.delete', $letter_template, "Template “{$letter_template->name}” dihapus.");
 
         // Letters keep their content snapshot; template_id nulls out.
         $letter_template->delete();

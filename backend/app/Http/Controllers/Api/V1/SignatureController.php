@@ -7,6 +7,7 @@ use App\Http\Resources\SignatureResource;
 use App\Models\OutgoingLetter;
 use App\Models\QrVerification;
 use App\Models\Signature;
+use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -67,6 +68,8 @@ class SignatureController extends Controller
         }
 
         $signature->load('signer');
+
+        ActivityLogger::log('signatures.sign', $signature, "Dokumen {$letter->registration_number} ditandatangani.");
 
         return response()->json([
             'message' => $remaining === 0

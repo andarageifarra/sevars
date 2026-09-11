@@ -119,7 +119,25 @@ const router = createRouter({
           path: 'pengaturan',
           name: 'pengaturan',
           meta: { title: 'Pengaturan', subtitle: 'Konfigurasi sistem dan akun', roles: ['admin'] },
-          component: () => import('@/views/ModulePlaceholder.vue'),
+          component: () => import('@/views/SettingsView.vue'),
+        },
+        {
+          path: 'pengguna',
+          name: 'pengguna',
+          meta: { title: 'Pengguna', subtitle: 'Kelola akun dan persetujuan', roles: ['admin'] },
+          component: () => import('@/views/UsersView.vue'),
+        },
+        {
+          path: 'aktivitas',
+          name: 'aktivitas',
+          meta: { title: 'Aktivitas', subtitle: 'Jejak audit tindakan pengguna', roles: ['admin'] },
+          component: () => import('@/views/ActivityView.vue'),
+        },
+        {
+          path: 'profil',
+          name: 'profil',
+          meta: { title: 'Profil', subtitle: 'Akun dan pengaturan pribadi', roles: ALL_ROLES },
+          component: () => import('@/views/ProfileView.vue'),
         },
         {
           path: 'preview',
