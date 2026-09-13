@@ -142,10 +142,16 @@ const router = createRouter({
         {
           path: 'preview',
           name: 'design-preview',
-          meta: { title: 'Pratinjau Komponen', subtitle: 'Internal — fondasi visual', roles: ALL_ROLES },
+          meta: { title: 'Pratinjau Komponen', subtitle: 'Internal — fondasi visual', roles: ['admin'] },
           component: () => import('@/views/DesignPreview.vue'),
         },
       ],
+    },
+    {
+      path: '/403',
+      name: 'forbidden',
+      meta: { title: 'Akses ditolak' },
+      component: () => import('@/views/ForbiddenView.vue'),
     },
     {
       path: '/:pathMatch(.*)*',
@@ -161,7 +167,15 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (!auth.initialized) await auth.init()
+  if (!auth.initialized) {
+    // Don't freeze navigation if /me hangs; proceed unauthenticated after 5s.
+    await Promise.race([auth.init(), new Promise((r) => setTimeout(r, 5000))])
+  }
+
+  // Internal preview never ships to production users.
+  if (to.name === 'design-preview' && import.meta.env.PROD) {
+    return { path: '/app/dashboard' }
+  }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { path: '/login', query: { next: to.fullPath } }
@@ -173,7 +187,7 @@ router.beforeEach(async (to) => {
 
   const roles = to.meta.roles
   if (Array.isArray(roles) && auth.isAuthenticated && !auth.hasRole(...roles)) {
-    return { path: '/app/dashboard' }
+    return { path: '/403', query: { from: to.fullPath } }
   }
 
   return true

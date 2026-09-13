@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\BackupService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class BackupController extends Controller
@@ -16,6 +18,8 @@ class BackupController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         return response()->json([
             'data' => BackupService::list(),
         ]);
@@ -26,6 +30,8 @@ class BackupController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         try {
             $backup = BackupService::create();
         } catch (\Throwable) {
@@ -46,6 +52,8 @@ class BackupController extends Controller
      */
     public function download(string $filename): BinaryFileResponse|JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         $path = BackupService::pathFor($filename);
 
         if ($path === null) {
@@ -60,6 +68,8 @@ class BackupController extends Controller
      */
     public function destroy(string $filename): JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         if (! BackupService::delete($filename)) {
             return response()->json(['message' => 'Berkas backup tidak ditemukan.'], 404);
         }

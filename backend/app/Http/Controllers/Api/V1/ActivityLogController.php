@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ActivityLogResource;
 use App\Models\ActivityLog;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class ActivityLogController extends Controller
 {
@@ -15,6 +17,8 @@ class ActivityLogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         $query = ActivityLog::with('user')->orderByDesc('id');
 
         if ($request->filled('action')) {
@@ -36,6 +40,8 @@ class ActivityLogController extends Controller
      */
     public function actions(): JsonResponse
     {
+        Gate::authorize('viewAny', User::class);
+
         return response()->json([
             'data' => ActivityLog::distinct()->orderBy('action')->pluck('action'),
         ]);

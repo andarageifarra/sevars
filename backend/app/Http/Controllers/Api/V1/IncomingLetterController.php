@@ -146,12 +146,16 @@ class IncomingLetterController extends Controller
             return response()->json(['message' => 'Surat sudah diarsipkan.'], 422);
         }
 
-        $archive = DB::transaction(function () use ($request, $incoming_letter) {
-            $archive = ArchiveService::archive($incoming_letter, $request->user()->id, $request->validated());
-            $incoming_letter->forceFill(['status' => IncomingLetter::STATUS_ARCHIVED])->save();
+        try {
+            $archive = DB::transaction(function () use ($request, $incoming_letter) {
+                $archive = ArchiveService::archive($incoming_letter, $request->user()->id, $request->validated());
+                $incoming_letter->forceFill(['status' => IncomingLetter::STATUS_ARCHIVED])->save();
 
-            return $archive;
-        });
+                return $archive;
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            return response()->json(['message' => 'Surat sudah diarsipkan.'], 422);
+        }
 
         $archive->load(['category', 'classificationCode', 'retention', 'archiver']);
 
@@ -185,10 +189,14 @@ class IncomingLetterController extends Controller
      */
     private function storeFile(\Illuminate\Http\UploadedFile $file): array
     {
+        $path = $file->store('incoming-letters');
+        $cleanName = preg_replace('/[\r\n"]+/', '', basename($file->getClientOriginalName() ?? 'berkas'));
+        $cleanName = mb_substr($cleanName !== '' ? $cleanName : 'berkas', 0, 255);
+
         return [
-            'file_path' => $file->store('incoming-letters'),
-            'file_name' => $file->getClientOriginalName(),
-            'file_mime' => $file->getClientMimeType(),
+            'file_path' => $path,
+            'file_name' => $cleanName,
+            'file_mime' => Storage::mimeType($path) ?: $file->getMimeType(),
             'file_size' => $file->getSize(),
         ];
     }

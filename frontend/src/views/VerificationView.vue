@@ -14,16 +14,10 @@ const state = ref('loading')
 const payload = ref(null)
 const message = ref('')
 
-function formatDateTime(iso) {
-  if (!iso) return '—'
-  try {
-    return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-  } catch {
-    return '—'
-  }
-}
-
-onMounted(async () => {
+async function verify() {
+  state.value = 'loading'
+  payload.value = null
+  message.value = ''
   try {
     const { data } = await verifyCode(route.params.code)
     payload.value = data.data
@@ -34,7 +28,18 @@ onMounted(async () => {
     state.value = 'unknown'
     message.value = apiError.message
   }
-})
+}
+
+onMounted(verify)
+
+function formatDateTime(iso) {
+  if (!iso) return '—'
+  try {
+    return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return '—'
+  }
+}
 </script>
 
 <template>
@@ -73,7 +78,6 @@ onMounted(async () => {
             <span>
               <strong>{{ sig.signer }}</strong>
               <small>Urutan {{ sig.order }} · {{ sig.mode === 'sequential' ? 'Berurutan' : 'Paralel' }} · {{ formatDateTime(sig.signed_at) }}</small>
-              <code>{{ sig.payload_hash }}</code>
             </span>
           </li>
         </ol>
@@ -92,6 +96,7 @@ onMounted(async () => {
         <h1 class="sev-page-title">Kode tidak ditemukan</h1>
         <p class="sev-body">{{ message }}</p>
         <StatusBadge tone="danger">Tidak valid</StatusBadge>
+        <AppButton variant="secondary" @click="verify">Coba lagi</AppButton>
       </div>
 
       <hr class="sev-divider" />
@@ -135,10 +140,6 @@ onMounted(async () => {
 .sev-verify__signers svg { width: 1.25rem; height: 1.25rem; color: var(--success); flex-shrink: 0; margin-top: 0.125rem; }
 .sev-verify__signers span { display: flex; flex-direction: column; min-width: 0; }
 .sev-verify__signers small { color: var(--text-muted); font-size: var(--text-xs); }
-.sev-verify__signers code {
-  font-family: var(--font-mono); font-size: 0.6875rem; color: var(--text-secondary);
-  overflow-wrap: anywhere; margin-top: 0.25rem;
-}
 @media (max-width: 480px) {
   .sev-verify__meta > div { grid-template-columns: 1fr; gap: 0; }
 }

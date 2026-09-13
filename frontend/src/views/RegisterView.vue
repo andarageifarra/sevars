@@ -23,6 +23,7 @@ const loading = ref(false)
 const registeredEmail = ref('')
 
 async function handleRegister() {
+  if (loading.value) return
   fieldErrors.value = {}
   formError.value = ''
   loading.value = true

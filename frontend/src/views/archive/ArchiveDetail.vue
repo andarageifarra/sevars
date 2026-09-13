@@ -1,6 +1,6 @@
 <script setup>
 import { Download, FileText } from 'lucide-vue-next'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getArchive } from '@/api/archive'
 import { toApiError } from '@/api/client'
@@ -27,7 +27,8 @@ async function fetchArchive() {
     const { data } = await getArchive(route.params.id)
     archive.value = data.data
   } catch (error) {
-    loadError.value = toApiError(error).message
+    const apiError = toApiError(error)
+    loadError.value = apiError.status === 404 ? 'Data tidak ditemukan. Periksa kembali alamat.' : apiError.message
   } finally {
     loading.value = false
   }
@@ -57,6 +58,10 @@ async function handleDownload() {
 }
 
 onMounted(fetchArchive)
+watch(
+  () => route.params.id,
+  () => fetchArchive(),
+)
 </script>
 
 <template>

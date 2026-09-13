@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import {
@@ -40,7 +40,7 @@ const auth = useAuthStore()
 const toast = useToastStore()
 const router = useRouter()
 
-const canManageMasters = auth.hasRole('admin', 'staf_tu')
+const canManageMasters = computed(() => auth.hasRole('admin', 'staf_tu'))
 const tab = ref('arsip')
 
 /* ---------------- Arsip ---------------- */
@@ -349,7 +349,7 @@ onMounted(() => {
       />
 
       <div class="sev-toolbar">
-        <SearchInput v-model="archSearch" placeholder="Cari nomor, perihal, pengirim…" @search="fetchArchives(1)" />
+        <SearchInput v-model="archSearch" placeholder="Cari nomor, perihal, pengirim…" @search="fetchArchives(1)" @clear="fetchArchives(1)" />
         <AppSelect
           v-model="archType"
           label="Filter jenis"

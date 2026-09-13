@@ -1,6 +1,6 @@
 <script setup>
 import { Archive as ArchiveIcon, Check, Copy, Pencil, PenLine, Send, Trash2 } from 'lucide-vue-next'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import {
@@ -53,7 +53,10 @@ const issueModal = ref({ open: false, letter_number: '', errors: {}, saving: fal
 const signingModal = ref({ open: false, mode: 'sequential', picked: {}, errors: {}, saving: false })
 const confirmSign = ref({ open: false, target: null, loading: false })
 const recipients = ref([])
-const qr = ref({ loading: false, data: null })
+const qr = ref({ loading: false, data: null, error: '' })
+const qrImageSrc = computed(() =>
+  qr.value.data?.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.value.data.svg)}` : '',
+)
 
 const myId = computed(() => auth.user?.id ?? null)
 const isStaf = auth.hasRole('staf_tu')
@@ -103,11 +106,14 @@ async function fetchLetter() {
     const { data } = await getOutgoingLetter(route.params.id)
     letter.value = data.data
     if (['issued', 'signed', 'archived'].includes(letter.value?.status)) {
-      qr.value = { loading: false, data: null }
+      qr.value = { loading: false, data: null, error: '' }
       await fetchQr()
+    } else {
+      qr.value = { loading: false, data: null, error: '' }
     }
   } catch (error) {
     loadError.value = toApiError(error).message
+    if (toApiError(error).status === 404) loadError.value = 'Data tidak ditemukan. Periksa kembali alamat.'
   } finally {
     loading.value = false
   }
@@ -127,6 +133,7 @@ async function handleSubmit() {
 }
 
 async function handleReview() {
+  if (reviewForm.value.saving) return
   reviewForm.value.saving = true
   reviewForm.value.errors = {}
   try {
@@ -171,6 +178,7 @@ async function handleApprove() {
 }
 
 async function handleReject() {
+  if (rejectModal.value.saving) return
   rejectModal.value.saving = true
   rejectModal.value.errors = {}
   try {
@@ -187,6 +195,7 @@ async function handleReject() {
 }
 
 async function handleIssue() {
+  if (issueModal.value.saving) return
   issueModal.value.saving = true
   issueModal.value.errors = {}
   try {
@@ -220,11 +229,12 @@ function openSigning() {
 function togglePick(id) {
   const picked = { ...signingModal.value.picked }
   if (picked[id]) delete picked[id]
-  else picked[id] = Object.keys(picked).length + 1
+  else picked[id] = Math.max(0, ...Object.values(picked)) + 1
   signingModal.value.picked = picked
 }
 
 async function handleInitiate() {
+  if (signingModal.value.saving) return
   signingModal.value.saving = true
   signingModal.value.errors = {}
   const signers = Object.entries(signingModal.value.picked).map(([user_id, order]) => ({
@@ -263,11 +273,13 @@ async function handleSign() {
 async function fetchQr() {
   if (qr.value.data || qr.value.loading) return
   qr.value.loading = true
+  qr.value.error = ''
   try {
     const { data } = await getLetterQr(letter.value.id)
     qr.value.data = data.data
-  } catch {
+  } catch (error) {
     qr.value.data = null
+    if (toApiError(error).status !== 404) qr.value.error = toApiError(error).message
   } finally {
     qr.value.loading = false
   }
@@ -293,6 +305,13 @@ function fieldError(errors, key) {
 }
 
 onMounted(fetchLetter)
+watch(
+  () => route.params.id,
+  () => {
+    qr.value = { loading: false, data: null, error: '' }
+    fetchLetter()
+  },
+)
 </script>
 
 <template>
@@ -496,7 +515,9 @@ onMounted(fetchLetter)
           <section v-if="qr.data" class="sev-card sev-panel__card" aria-label="QR verifikasi">
             <h3 class="sev-card-title">QR Verifikasi</h3>
             <div class="sev-qr">
-              <div class="sev-qr__image" v-html="qr.data.svg" role="img" aria-label="Kode QR verifikasi dokumen" />
+              <div class="sev-qr__image" role="img" aria-label="Kode QR verifikasi dokumen">
+                <img v-if="qrImageSrc" :src="qrImageSrc" alt="Kode QR verifikasi dokumen" />
+              </div>
               <div class="sev-qr__info">
                 <p class="sev-qr__code">{{ qr.data.code }}</p>
                 <StatusBadge :tone="qr.data.is_active ? 'success' : 'warning'">
@@ -515,6 +536,11 @@ onMounted(fetchLetter)
                 </div>
               </div>
             </div>
+          </section>
+          <section v-else-if="qr.error" class="sev-card sev-panel__card" aria-label="QR verifikasi">
+            <h3 class="sev-card-title">QR Verifikasi</h3>
+            <p class="sev-caption">{{ qr.error }}</p>
+            <AppButton variant="ghost" size="sm" @click="fetchQr">Coba lagi</AppButton>
           </section>
           <section v-if="canArchiveLetter || letter.archive" class="sev-card sev-panel__card" aria-label="Pengarsipan">
             <h3 class="sev-card-title">Pengarsipan</h3>
@@ -705,6 +731,7 @@ onMounted(fetchLetter)
 .sev-qr { display: flex; gap: var(--space-lg); align-items: flex-start; }
 .sev-qr__image { background: #fff; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-sm); flex-shrink: 0; }
 .sev-qr__image :deep(svg) { display: block; width: 11rem; height: 11rem; }
+.sev-qr__image img { display: block; width: 11rem; height: 11rem; }
 .sev-qr__info { display: flex; flex-direction: column; gap: var(--space-sm); align-items: flex-start; min-width: 0; }
 .sev-qr__code { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); font-weight: var(--font-semibold); overflow-wrap: anywhere; }
 .sev-qr__actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; }

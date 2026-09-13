@@ -55,7 +55,6 @@ class VerifyController extends Controller
                     'mode' => $signature->mode,
                     'status' => $signature->status,
                     'signed_at' => $signature->signed_at?->toIso8601String(),
-                    'payload_hash' => $signature->payload_hash,
                 ]),
                 'scan_count' => $qr->scan_count,
             ],

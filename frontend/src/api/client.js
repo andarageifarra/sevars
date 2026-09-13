@@ -19,8 +19,14 @@ export function setToken(token) {
   }
 }
 
+const FALLBACK_BASE_URL = 'http://localhost:8000/api/v1'
+
+if (!import.meta.env.VITE_API_BASE_URL) {
+  console.warn('[SEVARS] VITE_API_BASE_URL missing, falling back to localhost.')
+}
+
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? FALLBACK_BASE_URL,
   headers: {
     Accept: 'application/json',
     'Content-Type': 'application/json',

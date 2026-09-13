@@ -22,9 +22,10 @@ function onBackdrop() {
 watch(
   () => props.open,
   (value) => {
-    document.addEventListener('keydown', onKeydown)
-    document.body.style.overflow = value ? 'hidden' : ''
-    if (!value) {
+    if (value) {
+      document.addEventListener('keydown', onKeydown)
+      document.body.style.overflow = 'hidden'
+    } else {
       document.removeEventListener('keydown', onKeydown)
       document.body.style.overflow = ''
     }

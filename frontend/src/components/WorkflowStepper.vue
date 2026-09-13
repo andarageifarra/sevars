@@ -71,4 +71,9 @@ defineProps({
   .sev-step { min-width: 5.5rem; }
   .sev-step__desc { display: none; }
 }
+@media (max-width: 480px) {
+  .sev-steps { flex-wrap: wrap; overflow-x: visible; }
+  .sev-step { min-width: 45%; flex: 1 1 45%; }
+  .sev-step:not(:last-child)::after { display: none; }
+}
 </style>

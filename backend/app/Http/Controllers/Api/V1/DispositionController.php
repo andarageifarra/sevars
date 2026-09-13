@@ -23,7 +23,7 @@ class DispositionController extends Controller
     {
         Gate::authorize('view', $incoming_letter);
 
-        $dispositions = $incoming_letter->dispositions()->with(['fromUser', 'toUser'])->get();
+        $dispositions = $incoming_letter->dispositions()->with(['fromUser', 'toUser'])->orderBy('id')->get();
 
         return response()->json([
             'data' => DispositionResource::collection($dispositions),

@@ -2,15 +2,29 @@
 
 namespace Tests\Unit;
 
+use App\Models\Archive;
+use App\Models\Disposition;
 use PHPUnit\Framework\TestCase;
 
-class ExampleTest extends TestCase
+class DomainRulesTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_that_true_is_true(): void
+    public function test_disposition_requires_stepwise_transition(): void
     {
-        $this->assertTrue(true);
+        $this->assertTrue(Disposition::canTransition('pending', 'in_progress'));
+        $this->assertTrue(Disposition::canTransition('in_progress', 'completed'));
+        $this->assertFalse(Disposition::canTransition('pending', 'completed'));
+        $this->assertFalse(Disposition::canTransition('completed', 'in_progress'));
+        $this->assertFalse(Disposition::canTransition('pending', 'pending'));
+    }
+
+    public function test_archive_phase_helper(): void
+    {
+        $archive = new Archive([
+            'retention_active_years' => null,
+        ]);
+        $archive->archived_at = now();
+        $archive->expires_at = null;
+
+        $this->assertSame(Archive::PHASE_ACTIVE, $archive->phase());
     }
 }

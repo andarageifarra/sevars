@@ -46,8 +46,10 @@ export const useAuthStore = defineStore('auth', () => {
       const { data } = await fetchMe()
       user.value = data.data
       return user.value
-    } catch {
-      clearSession()
+    } catch (error) {
+      // Only clear the session on auth errors; transient 500/network keeps the token.
+      if ([401, 403].includes(toApiError(error).status)) clearSession()
+      else user.value = null
       return null
     }
   }
@@ -63,7 +65,15 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function init() {
     if (initialized.value) return
-    setUnauthorizedHandler(() => clearSession())
+    setUnauthorizedHandler(() => {
+      clearSession()
+      // Avoid staying on a protected page with stale data after 401.
+      import('@/router').then(({ default: router }) => {
+        if (router.currentRoute.value.meta?.requiresAuth) {
+          router.push({ path: '/login', query: { next: router.currentRoute.value.fullPath } })
+        }
+      })
+    })
     await fetchUser()
     initialized.value = true
   }

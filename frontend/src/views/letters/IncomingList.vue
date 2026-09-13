@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { deleteLetter, listLetters } from '@/api/letters'
@@ -22,7 +22,7 @@ const auth = useAuthStore()
 const toast = useToastStore()
 const router = useRouter()
 
-const canManage = auth.hasRole('staf_tu')
+const canManage = computed(() => auth.hasRole('staf_tu'))
 
 const rows = ref([])
 const meta = ref({ current_page: 1, last_page: 1, per_page: 15, total: 0, from: null, to: null })
@@ -78,12 +78,16 @@ function askDelete(row) {
 async function handleDelete() {
   const target = confirmDelete.value.target
   if (!target) return
+  if (confirmDelete.value.loading) return
   confirmDelete.value.loading = true
   try {
     await deleteLetter(target.id)
     toast.success('Surat masuk dihapus.')
     confirmDelete.value = { open: false, target: null, loading: false }
-    fetchLetters(meta.value.current_page)
+    await fetchLetters(meta.value.current_page)
+    if (!rows.value.length && meta.value.current_page > 1) {
+      await fetchLetters(meta.value.current_page - 1)
+    }
   } catch (error) {
     confirmDelete.value.loading = false
     toast.error(toApiError(error).message)
@@ -106,7 +110,7 @@ onMounted(() => fetchLetters(1))
     </PageHeader>
 
     <div class="sev-toolbar">
-      <SearchInput v-model="search" placeholder="Cari nomor, pengirim, perihal…" @search="onSearch" />
+      <SearchInput v-model="search" placeholder="Cari nomor, pengirim, perihal…" @search="onSearch" @clear="onSearch" />
       <AppSelect
         v-model="status"
         label="Filter status"

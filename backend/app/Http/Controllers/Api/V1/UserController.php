@@ -24,6 +24,7 @@ class UserController extends Controller
         $users = User::with('role')
             ->where('status', User::STATUS_ACTIVE)
             ->orderBy('name')
+            ->limit(200)
             ->get(['id', 'name', 'position', 'role_id']);
 
         return response()->json([
@@ -97,6 +98,13 @@ class UserController extends Controller
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
         $user->update($request->validated());
+
+        // Status changes via the generic endpoint must behave like the
+        // dedicated suspend/reject endpoints: revoke sessions immediately.
+        if ($user->wasChanged('status') && in_array($user->status, [User::STATUS_SUSPENDED, User::STATUS_REJECTED], true)) {
+            $user->tokens()->delete();
+        }
+
         $user->load('role');
 
         ActivityLogger::log('users.update', $user, "Akun {$user->email} diperbarui.");
@@ -143,6 +151,7 @@ class UserController extends Controller
     {
         Gate::authorize('reject', $user);
         $user->update(['status' => User::STATUS_REJECTED]);
+        $user->tokens()->delete();
         $user->load('role');
 
         ActivityLogger::log('users.reject', $user, "Pendaftaran {$user->email} ditolak.");

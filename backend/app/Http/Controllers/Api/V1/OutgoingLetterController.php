@@ -160,21 +160,27 @@ class OutgoingLetterController extends Controller
      * Phase 7); reject → rejected with a mandatory note.
      */    public function review(ReviewOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
-        $review = new OutgoingLetterReview($request->only(['decision', 'note']));
-        $review->forceFill([
-            'outgoing_letter_id' => $outgoing_letter->id,
-            'reviewer_id' => $request->user()->id,
-        ])->save();
+        $validated = $request->validated();
 
-        $outgoing_letter->forceFill([
-            'status' => $request->input('decision') === OutgoingLetterReview::DECISION_APPROVE
-                ? OutgoingLetter::STATUS_REVIEWED
-                : OutgoingLetter::STATUS_REJECTED,
-        ])->save();
+        $decision = $validated['decision'] ?? null;
+
+        DB::transaction(function () use ($request, $outgoing_letter, $decision): void {
+            $review = new OutgoingLetterReview($request->safe()->only(['decision', 'note']));
+            $review->forceFill([
+                'outgoing_letter_id' => $outgoing_letter->id,
+                'reviewer_id' => $request->user()->id,
+            ])->save();
+
+            $outgoing_letter->forceFill([
+                'status' => $decision === OutgoingLetterReview::DECISION_APPROVE
+                    ? OutgoingLetter::STATUS_REVIEWED
+                    : OutgoingLetter::STATUS_REJECTED,
+            ])->save();
+        });
 
         $outgoing_letter->load(['creator', 'template', 'reviews.reviewer']);
 
-        ActivityLogger::log('outgoing-letters.review', $outgoing_letter, "Telaah {$review->decision} dicatat.");
+        ActivityLogger::log('outgoing-letters.review', $outgoing_letter, "Telaah {$decision} dicatat.");
 
         return response()->json([
             'message' => 'Telaah dicatat.',
@@ -187,18 +193,20 @@ class OutgoingLetterController extends Controller
      */
     public function approve(ApproveOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
-        $approval = new OutgoingLetterApproval($request->only('note'));
-        $approval->forceFill([
-            'outgoing_letter_id' => $outgoing_letter->id,
-            'approver_id' => $request->user()->id,
-            'decision' => OutgoingLetterApproval::DECISION_APPROVED,
-        ])->save();
+        DB::transaction(function () use ($request, $outgoing_letter): void {
+            $approval = new OutgoingLetterApproval($request->safe()->only('note'));
+            $approval->forceFill([
+                'outgoing_letter_id' => $outgoing_letter->id,
+                'approver_id' => $request->user()->id,
+                'decision' => OutgoingLetterApproval::DECISION_APPROVED,
+            ])->save();
 
-        $outgoing_letter->forceFill([
-            'status' => OutgoingLetter::STATUS_APPROVED,
-            'approved_by' => $request->user()->id,
-            'approved_at' => now(),
-        ])->save();
+            $outgoing_letter->forceFill([
+                'status' => OutgoingLetter::STATUS_APPROVED,
+                'approved_by' => $request->user()->id,
+                'approved_at' => now(),
+            ])->save();
+        });
 
         $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver']);
 
@@ -215,14 +223,16 @@ class OutgoingLetterController extends Controller
      */
     public function reject(RejectOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
-        $approval = new OutgoingLetterApproval($request->only('note'));
-        $approval->forceFill([
-            'outgoing_letter_id' => $outgoing_letter->id,
-            'approver_id' => $request->user()->id,
-            'decision' => OutgoingLetterApproval::DECISION_REJECTED,
-        ])->save();
+        DB::transaction(function () use ($request, $outgoing_letter): void {
+            $approval = new OutgoingLetterApproval($request->safe()->only('note'));
+            $approval->forceFill([
+                'outgoing_letter_id' => $outgoing_letter->id,
+                'approver_id' => $request->user()->id,
+                'decision' => OutgoingLetterApproval::DECISION_REJECTED,
+            ])->save();
 
-        $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_REJECTED])->save();
+            $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_REJECTED])->save();
+        });
         $outgoing_letter->load(['creator', 'template', 'reviews.reviewer', 'approvals.approver']);
 
         ActivityLogger::log('outgoing-letters.reject', $outgoing_letter, "Surat {$outgoing_letter->registration_number} ditolak Kepala Sekolah.");
@@ -239,13 +249,19 @@ class OutgoingLetterController extends Controller
      */
     public function issue(IssueOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
-        $outgoing_letter->forceFill([
-            'letter_number' => $request->string('letter_number')->toString(),
-            'status' => OutgoingLetter::STATUS_ISSUED,
-            'issued_at' => now(),
-        ])->save();
+        try {
+            DB::transaction(function () use ($request, $outgoing_letter): void {
+                $outgoing_letter->forceFill([
+                    'letter_number' => $request->string('letter_number')->toString(),
+                    'status' => OutgoingLetter::STATUS_ISSUED,
+                    'issued_at' => now(),
+                ])->save();
 
-        QrVerification::ensureFor($outgoing_letter->id);
+                QrVerification::ensureFor($outgoing_letter->id);
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            return response()->json(['message' => 'Surat gagal diterbitkan (kemungkinan nomor duplikat).'], 422);
+        }
 
         $outgoing_letter->load(['creator', 'template', 'qrVerification']);
 
@@ -263,20 +279,27 @@ class OutgoingLetterController extends Controller
      */
     public function initiateSigning(InitiateSigningRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
-        $mode = $request->string('mode')->toString();
+        $validated = $request->validated();
+        $mode = $validated['mode'];
 
-        foreach ($request->input('signers') as $entry) {
-            $signature = new Signature;
-            $signature->forceFill([
-                'outgoing_letter_id' => $outgoing_letter->id,
-                'signer_id' => $entry['user_id'],
-                'mode' => $mode,
-                'sign_order' => $mode === Signature::MODE_SEQUENTIAL ? (int) $entry['order'] : 1,
-                'status' => Signature::STATUS_PENDING,
-            ])->save();
+        try {
+            DB::transaction(function () use ($validated, $mode, $request, $outgoing_letter): void {
+                foreach ($validated['signers'] as $entry) {
+                    $signature = new Signature;
+                    $signature->forceFill([
+                        'outgoing_letter_id' => $outgoing_letter->id,
+                        'signer_id' => $entry['user_id'],
+                        'mode' => $mode,
+                        'sign_order' => $mode === Signature::MODE_SEQUENTIAL ? (int) $entry['order'] : 1,
+                        'status' => Signature::STATUS_PENDING,
+                    ])->save();
+                }
+
+                $outgoing_letter->forceFill(['signing_mode' => $mode])->save();
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            return response()->json(['message' => 'Putaran tanda tangan gagal dimulai (kemungkinan penandatangan duplikat).'], 422);
         }
-
-        $outgoing_letter->forceFill(['signing_mode' => $mode])->save();
         $outgoing_letter->load(['creator', 'template', 'signatures.signer']);
 
         ActivityLogger::log('outgoing-letters.signing', $outgoing_letter, "Putaran tanda tangan {$mode} dimulai.");
@@ -294,6 +317,15 @@ class OutgoingLetterController extends Controller
     public function qr(OutgoingLetter $outgoing_letter): JsonResponse
     {
         Gate::authorize('view', $outgoing_letter);
+
+        // QR only exists from issuance onward; avoid creating/leaking codes for drafts.
+        if (! in_array($outgoing_letter->status, [
+            OutgoingLetter::STATUS_ISSUED,
+            OutgoingLetter::STATUS_SIGNED,
+            OutgoingLetter::STATUS_ARCHIVED,
+        ], true)) {
+            return response()->json(['message' => 'QR verifikasi belum tersedia untuk status surat ini.'], 404);
+        }
 
         $qr = QrVerification::ensureFor($outgoing_letter->id);
 
@@ -320,12 +352,16 @@ class OutgoingLetterController extends Controller
             return response()->json(['message' => 'Surat sudah diarsipkan.'], 422);
         }
 
-        $archive = DB::transaction(function () use ($request, $outgoing_letter) {
-            $archive = ArchiveService::archive($outgoing_letter, $request->user()->id, $request->validated());
-            $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_ARCHIVED])->save();
+        try {
+            $archive = DB::transaction(function () use ($request, $outgoing_letter) {
+                $archive = ArchiveService::archive($outgoing_letter, $request->user()->id, $request->validated());
+                $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_ARCHIVED])->save();
 
-            return $archive;
-        });
+                return $archive;
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            return response()->json(['message' => 'Surat sudah diarsipkan.'], 422);
+        }
 
         $archive->load(['category', 'classificationCode', 'retention', 'archiver']);
 

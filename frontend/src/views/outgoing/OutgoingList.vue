@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { listOutgoingLetters } from '@/api/outgoing'
@@ -19,7 +19,7 @@ import { OUTGOING_STATUS, formatDateId } from './labels'
 const auth = useAuthStore()
 const router = useRouter()
 
-const canCreate = auth.hasRole('staf_tu')
+const canCreate = computed(() => auth.hasRole('staf_tu'))
 
 const rows = ref([])
 const meta = ref({ current_page: 1, last_page: 1, per_page: 15, total: 0, from: null, to: null })
@@ -75,7 +75,7 @@ onMounted(() => fetchLetters(1))
     </PageHeader>
 
     <div class="sev-toolbar">
-      <SearchInput v-model="search" placeholder="Cari nomor registrasi, nomor surat, perihal…" @search="fetchLetters(1)" />
+      <SearchInput v-model="search" placeholder="Cari nomor registrasi, nomor surat, perihal…" @search="fetchLetters(1)" @clear="fetchLetters(1)" />
       <AppSelect
         v-model="status"
         label="Filter status"

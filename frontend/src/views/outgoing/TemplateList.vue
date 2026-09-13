@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { toApiError } from '@/api/client'
 import { createTemplate, deleteTemplate, listTemplates, updateTemplate } from '@/api/outgoing'
 import AppButton from '@/components/AppButton.vue'
@@ -23,7 +23,7 @@ import { TEMPLATE_STATUS, formatDateId } from './labels'
 const auth = useAuthStore()
 const toast = useToastStore()
 
-const canManage = auth.hasRole('admin', 'staf_tu')
+const canManage = computed(() => auth.hasRole('admin', 'staf_tu'))
 
 const rows = ref([])
 const meta = ref({ current_page: 1, last_page: 1, per_page: 15, total: 0, from: null, to: null })
@@ -87,6 +87,7 @@ function openEdit(row) {
 }
 
 async function handleSave() {
+  if (editor.value.saving) return
   editor.value.saving = true
   editor.value.errors = {}
   try {
@@ -148,7 +149,7 @@ onMounted(() => fetchTemplates(1))
     </PageHeader>
 
     <div class="sev-toolbar">
-      <SearchInput v-model="search" placeholder="Cari nama atau kategori…" @search="fetchTemplates(1)" />
+      <SearchInput v-model="search" placeholder="Cari nama atau kategori…" @search="fetchTemplates(1)" @clear="fetchTemplates(1)" />
       <AppSelect
         v-model="status"
         label="Filter status"

@@ -99,6 +99,7 @@ async function loadExisting() {
 }
 
 async function handleSubmit() {
+  if (saving.value) return
   fieldErrors.value = {}
   formError.value = ''
   saving.value = true

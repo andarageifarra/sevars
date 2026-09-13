@@ -1,4 +1,4 @@
-# SEVARS — Architecture (Phase 0)
+# SEVARS — Architecture (Phase 0–12)
 
 SEVARS (Sebelas Archive System) — digital document management for SMKN 11 Bandung.
 Rebuilt from zero. This document describes the foundation laid in Phase 0.
@@ -7,8 +7,8 @@ Rebuilt from zero. This document describes the foundation laid in Phase 0.
 
 | Layer    | Technology                          |
 | -------- | ----------------------------------- |
-| Backend  | Laravel 13 (requires "Laravel 12+") |
-| Language | PHP 8.3                             |
+| Backend  | Laravel ^13.17 |
+| Language | PHP ^8.3 |
 | Auth     | Laravel Sanctum (installed, Phase 1)|
 | Frontend | Vue 3 + Vite                        |
 | Router   | vue-router                          |
@@ -199,4 +199,28 @@ D:\SEVARS\
   stepper connectors no longer strike through labels (column layout),
   template editor grid collapses, topbar subtitle hidden ≤480px,
   auth safe-centering (no clipped overflow), icon-rail nav labels,
-  larger pagination targets, badge/tooltip overflow guards.
+   larger pagination targets, badge/tooltip overflow guards.
+- **phase-12**: final hardening + security + QA (no new features).
+  Auth: `EnsureActive` middleware blocks suspended/pending/rejected tokens
+  per-request; generic `PATCH /users/{user}` status changes revoke sessions;
+  `reject` revokes; `Backup/ActivityLog` add controller-level `Gate`.
+  Tokens expire (`SANCTUM_EXPIRATION=720`); throttles: login/register 10/min,
+  API 120/min, verify 30/min. Workflow: review/approve/reject/issue/signing
+  wrapped in `DB::transaction` + `lockForUpdate`; disposition stepwise
+  `pending→in_progress→completed`; QR only from `issued/signed/archived`,
+  public verify hides `payload_hash`. Upload: `mimetypes` check, server
+  `Storage::mimeType`, sanitized filenames, `remove_file boolean` rule.
+  Config: new `config/cors.php` (`FRONTEND_URL`), `.env.example` secure
+  defaults (`APP_ENV=production`, `APP_DEBUG=false`), frontend
+  `.env.production.example` + `VITE_API_BASE_URL` fallback. Frontend:
+  401 redirect, transient-error-safe `fetchUser`, `computed` roles, `myId`
+  computed, duplicate-submit guards, `await` refresh + pagination rollback,
+  `@clear` search, `watch route.params.id`, 403 page, `design-preview`
+  admin-only, QR via `<img>` data-URL (no `v-html` XSS), stepper wraps ≤480px.
+  Tests: 109 passed / 511 assertions (`HardeningTest` 8: suspend-block,
+  revoke, stepwise, logout-all, QR guards, no hash leak, double-sign).
+  Build: `npm run build` PASS. Run: backend `php artisan migrate`
+  (`db_sevars_asli`), `php artisan test`; frontend `npm install`, `npm run build`.
+  Roles: exactly `admin`, `staf_tu`, `kepala_sekolah`. Storage: private
+  `local` disk, hashed names. Signature terminology stays
+  "Internal Signature (Demo)".

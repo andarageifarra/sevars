@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { toApiError } from '@/api/client'
 import {
   approveUser,
@@ -31,7 +31,7 @@ import { useToastStore } from '@/stores/toast'
 const auth = useAuthStore()
 const toast = useToastStore()
 
-const myId = auth.user?.id ?? null
+const myId = computed(() => auth.user?.id ?? null)
 
 const rows = ref([])
 const meta = ref({ current_page: 1, last_page: 1, per_page: 15, total: 0, from: null, to: null })
@@ -126,6 +126,7 @@ function openEdit(row) {
 }
 
 async function handleSave() {
+  if (editor.value.saving) return
   editor.value.saving = true
   editor.value.errors = {}
   try {
@@ -143,7 +144,10 @@ async function handleSave() {
       toast.success('Pengguna dibuat.')
     }
     editor.value.open = false
-    fetchUsers(meta.value.current_page)
+    await fetchUsers(meta.value.current_page)
+    if (!rows.value.length && meta.value.current_page > 1) {
+      await fetchUsers(meta.value.current_page - 1)
+    }
   } catch (error) {
     const apiError = toApiError(error)
     editor.value.errors = apiError.errors || {}
@@ -168,6 +172,7 @@ const CONFIRM_TEXT = {
 async function handleConfirm() {
   const { mode, target } = confirmState.value
   if (!mode || !target) return
+  if (confirmState.value.loading) return
   confirmState.value.loading = true
   try {
     if (mode === 'approve') await approveUser(target.id)
@@ -175,9 +180,19 @@ async function handleConfirm() {
     else if (mode === 'suspend') await suspendUser(target.id)
     else if (mode === 'reactivate') await reactivateUser(target.id)
     else await deleteUser(target.id)
-    toast.success('Berhasil diproses.')
+    const MSG = {
+      approve: 'Akun diaktifkan.',
+      reject: 'Pendaftaran ditolak.',
+      suspend: 'Akun ditangguhkan dan sesinya dicabut.',
+      reactivate: 'Akun diaktifkan kembali.',
+      delete: 'Pengguna dihapus.',
+    }
+    toast.success(MSG[mode] ?? 'Berhasil diproses.')
     confirmState.value = { open: false, mode: null, target: null, loading: false }
-    fetchUsers(meta.value.current_page)
+    await fetchUsers(meta.value.current_page)
+    if (!rows.value.length && meta.value.current_page > 1) {
+      await fetchUsers(meta.value.current_page - 1)
+    }
   } catch (error) {
     confirmState.value.loading = false
     toast.error(toApiError(error).message)
@@ -191,17 +206,18 @@ function fieldError(key) {
 
 function rowActions(row) {
   const actions = []
+  const selfId = myId.value
   if (row.status === 'pending') {
     actions.push('approve', 'reject')
   }
-  if (row.status === 'active' && row.id !== myId) {
+  if (row.status === 'active' && row.id !== selfId) {
     actions.push('suspend')
   }
-  if ((row.status === 'suspended' || row.status === 'rejected') && row.id !== myId) {
+  if ((row.status === 'suspended' || row.status === 'rejected') && row.id !== selfId) {
     actions.push('reactivate')
   }
   actions.push('edit')
-  if (row.id !== myId) {
+  if (row.id !== selfId) {
     actions.push('delete')
   }
   return actions
@@ -233,7 +249,7 @@ onMounted(() => fetchUsers(1))
     </PageHeader>
 
     <div class="sev-toolbar">
-      <SearchInput v-model="search" placeholder="Cari nama atau email…" @search="fetchUsers(1)" />
+      <SearchInput v-model="search" placeholder="Cari nama atau email…" @search="fetchUsers(1)" @clear="fetchUsers(1)" />
       <AppSelect
         v-model="status"
         label="Filter status"

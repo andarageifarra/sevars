@@ -36,7 +36,8 @@ class UpdateIncomingLetterRequest extends FormRequest
             'subject' => ['sometimes', 'string', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string'],
             'priority' => ['sometimes', 'string', Rule::in(IncomingLetter::allowedPriorities())],
-            'file' => ['sometimes', 'nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
+            'file' => ['sometimes', 'nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'mimetypes:application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png', 'max:10240'],
+            'remove_file' => ['sometimes', 'boolean'],
         ];
     }
 }

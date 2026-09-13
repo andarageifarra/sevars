@@ -39,6 +39,7 @@ class QrVerification extends Model
     /**
      * Find or create the verification record for a letter.
      * Creation is system-managed via forceFill, never mass-assigned.
+     * Race-safe: concurrent callers fall back to the existing row on unique violation.
      */
     public static function ensureFor(int $outgoingLetterId): self
     {
@@ -51,12 +52,17 @@ class QrVerification extends Model
             $code = 'SEVARS-'.\Illuminate\Support\Str::upper(\Illuminate\Support\Str::random(12));
         } while (static::where('code', $code)->exists());
 
-        $qr = new self;
-        $qr->forceFill([
-            'outgoing_letter_id' => $outgoingLetterId,
-            'code' => $code,
-        ])->save();
+        try {
+            $qr = new self;
+            $qr->forceFill([
+                'outgoing_letter_id' => $outgoingLetterId,
+                'code' => $code,
+            ])->save();
 
-        return $qr;
+            return $qr;
+        } catch (\Illuminate\Database\QueryException $e) {
+            // Concurrent creation won the race — return the winner.
+            return static::where('outgoing_letter_id', $outgoingLetterId)->firstOrFail();
+        }
     }
 }

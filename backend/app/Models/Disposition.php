@@ -31,13 +31,14 @@ class Disposition extends Model
     }
 
     /**
-     * Forward-only transitions. Completed is terminal.
+     * Stepwise forward-only transitions. Completed is terminal.
+     * pending -> in_progress -> completed (no skipping).
      */
     public static function canTransition(string $from, string $to): bool
     {
         $order = array_flip(self::allowedStatuses());
 
-        return isset($order[$from], $order[$to]) && $order[$to] > $order[$from];
+        return isset($order[$from], $order[$to]) && $order[$to] === $order[$from] + 1;
     }
 
     /**

@@ -152,6 +152,10 @@ async function download(which) {
     const params = {}
     if (exportStatus.value) params.status = exportStatus.value
     const response = which === 'incoming' ? await exportIncoming(params) : await exportOutgoing(params)
+    if (!response.data || response.data.size === 0) {
+      toast.error('Ekspor gagal. Berkas kosong.')
+      return
+    }
     const blob = new Blob([response.data], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     })

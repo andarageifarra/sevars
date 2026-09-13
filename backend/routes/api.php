@@ -29,12 +29,13 @@ Route::prefix('v1')->group(function () {
     });
 
     // Public authentication.
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:60,1');
-    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:60,1');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
     // Authenticated session. Show/update on users is policy-gated
     // (admins any account, users their own) inside the controller.
-    Route::middleware('auth:sanctum')->group(function () {
+    // EnsureActive blocks suspended/pending/rejected tokens on every request.
+    Route::middleware(['auth:sanctum', 'active', 'throttle:120,1'])->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::post('/logout-all', [AuthController::class, 'logoutAll']);
@@ -90,7 +91,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/exports/outgoing-letters', [ExportController::class, 'outgoingLetters']);
 
     // Admin-only user registry, creation, deletion, and approval queue.
-    Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    // Defense-in-depth: controllers also Gate::authorize even though route requires role:admin.
+    Route::middleware(['role:admin'])->group(function () {
         Route::get('/users', [UserController::class, 'index']);
         Route::post('/users', [UserController::class, 'store']);
         Route::delete('/users/{user}', [UserController::class, 'destroy']);
@@ -109,6 +111,6 @@ Route::prefix('v1')->group(function () {
     });
     });
 
-    // Public QR verification — intentionally unauthenticated.
-    Route::get('/verify/{code}', [VerifyController::class, 'show']);
+    // Public QR verification — intentionally unauthenticated, throttled against enumeration.
+    Route::get('/verify/{code}', [VerifyController::class, 'show'])->middleware('throttle:30,1');
 });

@@ -19,6 +19,10 @@ const passwordModal = ref({ open: false, form: { password: '', password_confirma
 
 const ROLE_LABEL = { admin: 'Admin', staf_tu: 'Staf TU', kepala_sekolah: 'Kepala Sekolah' }
 const roleLabel = computed(() => ROLE_LABEL[auth.roleSlug] ?? 'Pengguna')
+const STATUS_TONE = { pending: 'warning', active: 'success', suspended: 'danger', rejected: 'neutral' }
+const STATUS_LABEL = { pending: 'Menunggu persetujuan', active: 'Aktif', suspended: 'Ditangguhkan', rejected: 'Ditolak' }
+const statusTone = computed(() => STATUS_TONE[auth.user?.status] ?? 'neutral')
+const statusLabel = computed(() => STATUS_LABEL[auth.user?.status] ?? (auth.user?.status ?? '—'))
 
 const initials = computed(() => {
   const name = auth.user?.name ?? '?'
@@ -49,6 +53,7 @@ function openEdit() {
 }
 
 async function handleEdit() {
+  if (editModal.value.saving) return
   editModal.value.saving = true
   editModal.value.errors = {}
   try {
@@ -66,6 +71,7 @@ async function handleEdit() {
 }
 
 async function handlePassword() {
+  if (passwordModal.value.saving) return
   passwordModal.value.saving = true
   passwordModal.value.errors = {}
   try {
@@ -102,7 +108,7 @@ function fieldError(errors, key) {
         <p class="sev-caption">{{ auth.user?.email }}</p>
         <div class="sev-profile__badges">
           <StatusBadge tone="primary">{{ roleLabel }}</StatusBadge>
-          <StatusBadge tone="success">Aktif</StatusBadge>
+          <StatusBadge :tone="statusTone">{{ statusLabel }}</StatusBadge>
         </div>
       </div>
       <div class="sev-profile__actions">

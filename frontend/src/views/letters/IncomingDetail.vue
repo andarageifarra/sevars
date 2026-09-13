@@ -1,6 +1,6 @@
 <script setup>
 import { Archive as ArchiveIcon, Download, Eye, Pencil, Plus, Trash2, Undo2 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import {
@@ -39,10 +39,10 @@ const letter = ref(null)
 const loading = ref(true)
 const loadError = ref('')
 
-const canManage = auth.hasRole('staf_tu')
+const canManage = computed(() => auth.hasRole('staf_tu'))
 const myId = computed(() => auth.user?.id ?? null)
 const canArchive = computed(
-  () => canManage
+  () => canManage.value
     && ['disposed', 'in_progress'].includes(letter.value?.status)
     && !letter.value?.archive,
 )
@@ -50,6 +50,7 @@ const canArchive = computed(
 const archiveModal = ref({ open: false, saving: false, errors: {} })
 
 async function handleArchive(payload) {
+  if (archiveModal.value.saving) return
   archiveModal.value.saving = true
   archiveModal.value.errors = {}
   try {
@@ -83,7 +84,8 @@ async function fetchLetter() {
     const { data } = await getLetter(route.params.id)
     letter.value = data.data
   } catch (error) {
-    loadError.value = toApiError(error).message
+    const apiError = toApiError(error)
+    loadError.value = apiError.status === 404 ? 'Data tidak ditemukan. Periksa kembali alamat.' : apiError.message
   } finally {
     loading.value = false
   }
@@ -232,6 +234,13 @@ onBeforeUnmount(() => {
 })
 
 onMounted(fetchLetter)
+watch(
+  () => route.params.id,
+  () => {
+    previewUrl.value = ''
+    fetchLetter()
+  },
+)
 </script>
 
 <template>

@@ -10,6 +10,7 @@ use App\Models\Signature;
 use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class SignatureController extends Controller
@@ -38,44 +39,73 @@ class SignatureController extends Controller
     {
         Gate::authorize('sign', $signature);
 
-        $letter = $signature->outgoingLetter;
-        $now = now();
+        $result = DB::transaction(function () use ($request, $signature) {
+            // Lock the slot so concurrent double-signs cannot both pass the pending check.
+            $locked = Signature::whereKey($signature->id)->lockForUpdate()->firstOrFail();
 
-        $signature->forceFill([
-            'status' => Signature::STATUS_SIGNED,
-            'signed_at' => $now,
-            'payload_hash' => hash('sha256', implode('|', [
-                $letter->content,
-                $letter->id,
-                $signature->signer_id,
-                $now->toIso8601String(),
-            ])),
-        ])->save();
+            if ($locked->status !== Signature::STATUS_PENDING) {
+                return ['conflict' => true, 'remaining' => null, 'signature' => $locked];
+            }
 
-        $remaining = Signature::where('outgoing_letter_id', $letter->id)
-            ->where('status', Signature::STATUS_PENDING)
-            ->count();
+            // Re-check turn inside the lock (sequential races).
+            if (! $request->user()->can('sign', $locked)) {
+                return ['forbidden' => true, 'remaining' => null, 'signature' => $locked];
+            }
 
-        if ($remaining === 0) {
-            $letter->forceFill([
-                'status' => OutgoingLetter::STATUS_SIGNED,
+            $letter = $locked->outgoingLetter;
+            $now = now();
+
+            $locked->forceFill([
+                'status' => Signature::STATUS_SIGNED,
                 'signed_at' => $now,
+                'payload_hash' => hash('sha256', implode('|', [
+                    $letter->content,
+                    $letter->id,
+                    $locked->signer_id,
+                    $now->toIso8601String(),
+                ])),
             ])->save();
 
-            QrVerification::ensureFor($letter->id)
-                ->forceFill(['is_active' => true, 'activated_at' => $now])
-                ->save();
+            $remaining = Signature::where('outgoing_letter_id', $letter->id)
+                ->where('status', Signature::STATUS_PENDING)
+                ->lockForUpdate()
+                ->count();
+
+            if ($remaining === 0) {
+                $letter->forceFill([
+                    'status' => OutgoingLetter::STATUS_SIGNED,
+                    'signed_at' => $now,
+                ])->save();
+
+                QrVerification::ensureFor($letter->id)
+                    ->forceFill(['is_active' => true, 'activated_at' => $now])
+                    ->save();
+            }
+
+            $locked->load('signer');
+
+            return ['conflict' => false, 'remaining' => $remaining, 'signature' => $locked, 'letter' => $letter];
+        });
+
+        if (($result['forbidden'] ?? false) === true) {
+            return response()->json(['message' => 'Forbidden. Your role is not permitted to perform this action.'], 403);
         }
 
-        $signature->load('signer');
+        if (($result['conflict'] ?? false) === true) {
+            return response()->json(['message' => 'Slot tanda tangan sudah diproses.'], 409);
+        }
 
-        ActivityLogger::log('signatures.sign', $signature, "Dokumen {$letter->registration_number} ditandatangani.");
+        $remaining = $result['remaining'];
+        $signed = $result['signature'];
+        $letter = $result['letter'] ?? $signed->outgoingLetter;
+
+        ActivityLogger::log('signatures.sign', $signed, "Dokumen {$letter->registration_number} ditandatangani.");
 
         return response()->json([
             'message' => $remaining === 0
                 ? 'Dokumen ditandatangani. Seluruh putaran selesai dan QR verifikasi aktif.'
                 : 'Dokumen ditandatangani.',
-            'data' => new SignatureResource($signature),
+            'data' => new SignatureResource($signed),
         ]);
     }
 }
