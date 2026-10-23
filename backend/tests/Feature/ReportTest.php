@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Archive;
+use App\Models\Category;
+use App\Models\ClassificationCode;
 use App\Models\IncomingLetter;
 use App\Models\OutgoingLetter;
 use App\Models\Role;
@@ -9,6 +12,7 @@ use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class ReportTest extends TestCase
@@ -66,9 +70,43 @@ class ReportTest extends TestCase
                 'dispositions' => ['total', 'pending'],
                 'templates' => ['total', 'active'],
                 'archives' => ['active', 'inactive', 'expired'],
+                'archive_breakdown' => [
+                    'incoming' => ['by_category', 'by_classification'],
+                    'outgoing' => ['by_category', 'by_classification'],
+                ],
                 'signatures' => ['pending', 'signed'],
             ],
         ]);
+    }
+
+    public function test_summary_reports_archives_by_category_and_classification_for_both_letter_types(): void
+    {
+        $category = Category::factory()->create(['name' => 'Kepegawaian']);
+        $classification = ClassificationCode::factory()->create(['code' => 'KP.01', 'title' => 'Kepegawaian']);
+        $incoming = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
+        $outgoing = OutgoingLetter::factory()->create(['created_by' => $this->staf->id]);
+
+        Archive::factory()->create([
+            'archivable_type' => IncomingLetter::class,
+            'archivable_id' => $incoming->id,
+            'category_id' => $category->id,
+            'classification_code_id' => $classification->id,
+            'archived_by' => $this->staf->id,
+        ]);
+        Archive::factory()->create([
+            'archivable_type' => OutgoingLetter::class,
+            'archivable_id' => $outgoing->id,
+            'archived_by' => $this->staf->id,
+        ]);
+
+        Sanctum::actingAs($this->admin);
+        $response = $this->getJson('/api/v1/reports/summary')->assertOk();
+
+        $response->assertJsonPath('data.archive_breakdown.incoming.by_category.0.label', 'Kepegawaian');
+        $response->assertJsonPath('data.archive_breakdown.incoming.by_category.0.count', 1);
+        $response->assertJsonPath('data.archive_breakdown.incoming.by_classification.0.label', 'KP.01 — Kepegawaian');
+        $response->assertJsonPath('data.archive_breakdown.outgoing.by_category.0.label', 'Tanpa kategori');
+        $response->assertJsonPath('data.archive_breakdown.outgoing.by_classification.0.label', 'Tanpa klasifikasi');
     }
 
     public function test_staf_summary_has_operational_scope_only(): void
@@ -78,7 +116,18 @@ class ReportTest extends TestCase
         $response = $this->getJson('/api/v1/reports/summary')->assertOk();
 
         $response->assertJsonPath('data.scope', 'staf_tu');
-        $response->assertJsonStructure(['data' => ['incoming_letters', 'outgoing_letters', 'templates', 'archives']]);
+        $response->assertJsonStructure([
+            'data' => [
+                'incoming_letters',
+                'outgoing_letters',
+                'templates',
+                'archives',
+                'archive_breakdown' => [
+                    'incoming' => ['by_category', 'by_classification'],
+                    'outgoing' => ['by_category', 'by_classification'],
+                ],
+            ],
+        ]);
         $this->assertArrayNotHasKey('users', $response->json('data'));
     }
 
@@ -100,6 +149,7 @@ class ReportTest extends TestCase
 
         $default = $this->getJson('/api/v1/reports/monthly')->assertOk();
         $this->assertCount(6, $default->json('data.labels'));
+        $this->assertCount(6, $default->json('data.month_keys'));
         $this->assertCount(2, $default->json('data.series'));
 
         $clamped = $this->getJson('/api/v1/reports/monthly?months=99')->assertOk();
@@ -124,6 +174,74 @@ class ReportTest extends TestCase
 
         $this->assertSame(1, $series['Surat masuk']['data'][0]);
         $this->assertSame(1, $series['Surat keluar']['data'][0]);
+    }
+
+    public function test_month_details_return_classification_and_date_scoped_letter_records(): void
+    {
+        $classification = ClassificationCode::factory()->create(['code' => 'KU.01', 'title' => 'Keuangan']);
+        $createdAt = now()->startOfMonth()->addDays(2);
+        IncomingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'classification_code_id' => $classification->id,
+            'created_at' => $createdAt,
+            'received_date' => $createdAt->toDateString(),
+            'subject' => 'Surat masuk terpilih',
+        ]);
+        OutgoingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'classification_code_id' => $classification->id,
+            'created_at' => $createdAt,
+            'subject' => 'Surat keluar terpilih',
+        ]);
+        Sanctum::actingAs($this->admin);
+
+        $this->getJson('/api/v1/reports/month-details?month='.$createdAt->format('Y-m').'&type=incoming')
+            ->assertOk()
+            ->assertJsonPath('month', $createdAt->format('Y-m'))
+            ->assertJsonPath('type', 'incoming')
+            ->assertJsonPath('data.data.0.subject', 'Surat masuk terpilih')
+            ->assertJsonPath('data.data.0.classification', 'KU.01 — Keuangan')
+            ->assertJsonPath('data.data.0.document_date', $createdAt->toDateString());
+
+        $this->getJson('/api/v1/reports/month-details?month='.$createdAt->format('Y-m').'&type=outgoing')
+            ->assertOk()
+            ->assertJsonPath('data.data.0.subject', 'Surat keluar terpilih')
+            ->assertJsonPath('data.data.0.classification', 'KU.01 — Keuangan');
+    }
+
+    public function test_month_details_respect_letter_visibility_and_reject_invalid_months(): void
+    {
+        $month = now()->format('Y-m');
+        IncomingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'status' => IncomingLetter::STATUS_REGISTERED,
+            'subject' => 'Tersembunyi',
+        ]);
+        IncomingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'status' => IncomingLetter::STATUS_VERIFIED,
+            'subject' => 'Terlihat',
+        ]);
+        OutgoingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'status' => OutgoingLetter::STATUS_DRAFT,
+            'subject' => 'Draf tersembunyi',
+        ]);
+        OutgoingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'status' => OutgoingLetter::STATUS_REVIEWED,
+            'subject' => 'Telaah terlihat',
+        ]);
+
+        Sanctum::actingAs($this->kepala);
+        $incoming = $this->getJson("/api/v1/reports/month-details?month={$month}&type=incoming")->assertOk();
+        $this->assertSame(['Terlihat'], collect($incoming->json('data.data'))->pluck('subject')->all());
+        $outgoing = $this->getJson("/api/v1/reports/month-details?month={$month}&type=outgoing")->assertOk();
+        $this->assertSame(['Telaah terlihat'], collect($outgoing->json('data.data'))->pluck('subject')->all());
+
+        $this->getJson('/api/v1/reports/month-details?month=2026-13&type=incoming')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('month');
     }
 
     public function test_export_incoming_letters_xlsx(): void
@@ -159,7 +277,7 @@ class ReportTest extends TestCase
         // XLSX is compressed: parse it back to assert real scoping.
         $tmp = tempnam(sys_get_temp_dir(), 'sevars');
         file_put_contents($tmp, $response->streamedContent());
-        $rows = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmp)->getActiveSheet()->toArray();
+        $rows = IOFactory::load($tmp)->getActiveSheet()->toArray();
         unlink($tmp);
 
         // Header + exactly the one visible (reviewed) row.

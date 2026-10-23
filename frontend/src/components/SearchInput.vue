@@ -46,25 +46,26 @@ const fieldId = useId()
   position: absolute; width: 1px; height: 1px;
   clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
-.sev-search { position: relative; display: flex; align-items: center; min-width: 0; }
+.sev-search { position: relative; display: flex; align-items: center; min-width: 0; flex: 1; }
 .sev-search__icon {
   position: absolute; left: 0.75rem; width: 1rem; height: 1rem;
-  color: var(--text-muted); pointer-events: none;
+  color: var(--ink); pointer-events: none;
 }
 .sev-search__input {
   width: 100%;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
+  font-weight: var(--font-medium);
   color: var(--text-primary);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.5625rem 2.25rem 0.5625rem 2.375rem;
-  min-height: 2.5rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-doc);
+  padding: 0.5rem 2.25rem 0.5rem 2.25rem;
+  min-height: 2.375rem;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
-.sev-search__input::placeholder { color: var(--text-muted); }
-.sev-search__input:hover:not(:disabled) { border-color: var(--text-muted); }
+.sev-search__input::placeholder { color: var(--text-muted); font-weight: var(--font-regular); }
+.sev-search__input:hover:not(:disabled) { border-color: var(--ink); }
 .sev-search__input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 .sev-search__input:disabled { background: var(--surface-muted); cursor: not-allowed; }
 .sev-search__clear {
@@ -72,10 +73,10 @@ const fieldId = useId()
   display: inline-flex; align-items: center; justify-content: center;
   width: 1.75rem; height: 1.75rem;
   border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--text-muted); cursor: pointer;
+  background: var(--ink); color: #fff; cursor: pointer;
 }
-.sev-search__clear:hover { background: var(--surface-muted); color: var(--text-primary); }
-.sev-search__clear svg { width: 1rem; height: 1rem; }
+.sev-search__clear:hover { background: var(--primary-active); }
+.sev-search__clear svg { width: 0.875rem; height: 0.875rem; }
 @media (max-width: 480px) {
   .sev-search__input { min-height: 2.75rem; }
 }

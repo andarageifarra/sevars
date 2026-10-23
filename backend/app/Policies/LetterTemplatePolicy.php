@@ -12,12 +12,12 @@ class LetterTemplatePolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->hasRole('admin', 'staf_tu', 'kepala_sekolah');
+        return $user->hasRole('staf_tu');
     }
 
     public function view(User $user): bool
     {
-        return $user->hasRole('admin', 'staf_tu', 'kepala_sekolah');
+        return $user->hasRole('staf_tu');
     }
 
     /**
@@ -25,16 +25,16 @@ class LetterTemplatePolicy
      */
     public function create(User $user): bool
     {
-        return $user->hasRole('admin', 'staf_tu');
+        return $user->hasRole('staf_tu');
     }
 
     public function update(User $user, LetterTemplate $template): bool
     {
-        return $user->hasRole('admin', 'staf_tu');
+        return $user->hasRole('staf_tu');
     }
 
     public function delete(User $user, LetterTemplate $template): bool
     {
-        return $user->hasRole('admin', 'staf_tu');
+        return $user->hasRole('staf_tu');
     }
 }

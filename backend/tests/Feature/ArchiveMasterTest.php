@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\ClassificationCode;
-use App\Models\Retention;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -68,6 +67,29 @@ class ArchiveMasterTest extends TestCase
         $this->assertDatabaseMissing('categories', ['id' => $id]);
     }
 
+    public function test_category_can_be_nested_and_cannot_be_parented_to_its_descendant(): void
+    {
+        Sanctum::actingAs($this->staf);
+        $parent = $this->postJson('/api/v1/categories', ['name' => 'Keuangan'])
+            ->assertCreated();
+        $parentId = $parent->json('data.id');
+        $child = $this->postJson('/api/v1/categories', [
+            'name' => 'Belanja',
+            'parent_id' => $parentId,
+        ])->assertCreated()
+            ->assertJsonPath('data.parent_id', $parentId)
+            ->assertJsonPath('data.parent.name', 'Keuangan');
+        $childId = $child->json('data.id');
+
+        $this->patchJson("/api/v1/categories/{$parentId}", ['parent_id' => $childId])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('parent_id');
+
+        $this->getJson('/api/v1/categories?per_page=100')
+            ->assertOk()
+            ->assertJsonPath('data.0.parent.name', 'Keuangan');
+    }
+
     public function test_kepala_read_only_on_masters(): void
     {
         $category = Category::factory()->create();
@@ -97,6 +119,33 @@ class ArchiveMasterTest extends TestCase
             ->assertJsonCount(1, 'data');
 
         $this->deleteJson("/api/v1/classification-codes/{$id}")->assertOk();
+    }
+
+    public function test_classification_codes_support_nested_hierarchy_and_reject_cycles(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $parent = $this->postJson('/api/v1/classification-codes', [
+            'code' => 'KEP',
+            'title' => 'Kepegawaian',
+        ])->assertCreated();
+        $parentId = $parent->json('data.id');
+        $child = $this->postJson('/api/v1/classification-codes', [
+            'code' => 'KEP.01',
+            'title' => 'Pengangkatan',
+            'parent_id' => $parentId,
+        ])->assertCreated()
+            ->assertJsonPath('data.parent_id', $parentId)
+            ->assertJsonPath('data.parent.code', 'KEP');
+        $childId = $child->json('data.id');
+
+        $this->patchJson("/api/v1/classification-codes/{$parentId}", [
+            'parent_id' => $childId,
+        ])->assertUnprocessable()->assertJsonValidationErrors('parent_id');
+
+        $this->getJson('/api/v1/classification-codes?per_page=100')
+            ->assertOk()
+            ->assertJsonPath('data.1.parent.title', 'Kepegawaian');
     }
 
     public function test_retention_crud_with_schedule(): void

@@ -25,7 +25,7 @@ defineProps({
 </template>
 
 <style scoped>
-.sev-stat { display: flex; gap: var(--space-md); padding: var(--space-lg); align-items: flex-start; min-width: 0; }
+.sev-stat { display: flex; gap: var(--space-md); padding: var(--space-lg); align-items: flex-start; min-width: 0; box-shadow: var(--shadow-sm); }
 .sev-stat__icon {
   display: inline-flex; align-items: center; justify-content: center;
   width: 2.75rem; height: 2.75rem; border-radius: var(--radius-lg); flex-shrink: 0;

@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use App\Models\Category;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreCategoryRequest extends FormRequest
 {
@@ -20,6 +19,7 @@ class StoreCategoryRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:128', 'unique:categories,name'],
+            'parent_id' => ['nullable', 'integer', 'exists:categories,id'],
             'code' => ['nullable', 'string', 'max:32', 'unique:categories,code'],
             'description' => ['nullable', 'string', 'max:255'],
         ];

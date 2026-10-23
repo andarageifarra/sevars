@@ -1,12 +1,5 @@
 <script setup>
-import {
-  Archive,
-  ArrowDownToLine,
-  FileCheck2,
-  Inbox,
-  Send,
-  Users,
-} from 'lucide-vue-next'
+import { ArrowDownToLine } from 'lucide-vue-next'
 import {
   ArcElement,
   BarElement,
@@ -25,14 +18,11 @@ import AppSelect from '@/components/AppSelect.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import StatCard from '@/components/StatCard.vue'
-import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import { Bar, Doughnut } from 'vue-chartjs'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Title, Tooltip, Legend)
 
-const auth = useAuthStore()
 const toast = useToastStore()
 
 const summary = ref(null)
@@ -44,6 +34,11 @@ const exporting = ref(null)
 const exportStatus = ref('')
 
 const scope = computed(() => summary.value?.scope ?? null)
+const archiveBreakdown = computed(() => summary.value?.archive_breakdown ?? null)
+const archiveKinds = [
+  { key: 'incoming', label: 'Surat masuk' },
+  { key: 'outgoing', label: 'Surat keluar' },
+]
 
 const PALETTE = ['#2563eb', '#16a34a', '#d97706', '#0891b2', '#dc2626', '#94a3b8', '#1e40af', '#475569']
 
@@ -100,32 +95,32 @@ const doughnutOptions = {
   plugins: { legend: { position: 'bottom' } },
 }
 
-const statCards = computed(() => {
+const metrics = computed(() => {
   if (!summary.value) return []
   const s = summary.value
   if (s.scope === 'admin') {
     return [
-      { icon: Users, label: 'Total pengguna', value: s.users.total, tone: 'primary' },
-      { icon: Users, label: 'Menunggu persetujuan akun', value: s.users.pending, tone: 'warning' },
-      { icon: Inbox, label: 'Surat masuk', value: s.incoming_letters.total, tone: 'info' },
-      { icon: Send, label: 'Surat keluar', value: s.outgoing_letters.total, tone: 'primary' },
-      { icon: FileCheck2, label: 'Disposisi tertunda', value: s.dispositions.pending, tone: 'warning' },
-      { icon: Archive, label: 'Arsip aktif', value: s.archives.active, tone: 'success' },
+      { label: 'Total pengguna', value: s.users.total },
+      { label: 'Menunggu persetujuan akun', value: s.users.pending },
+      { label: 'Surat masuk', value: s.incoming_letters.total },
+      { label: 'Surat keluar', value: s.outgoing_letters.total },
+      { label: 'Disposisi tertunda', value: s.dispositions.pending },
+      { label: 'Arsip aktif', value: s.archives.active },
     ]
   }
   if (s.scope === 'kepala_sekolah') {
     return [
-      { icon: FileCheck2, label: 'Perlu persetujuan', value: s.approval_queue, tone: 'warning' },
-      { icon: Send, label: 'Telah disetujui', value: s.outgoing_letters.approved, tone: 'success' },
-      { icon: Inbox, label: 'Disposisi menunggu saya', value: s.dispositions_to_me.pending, tone: 'info' },
-      { icon: FileCheck2, label: 'Keputusan saya', value: (s.my_approvals.approved ?? 0) + (s.my_approvals.rejected ?? 0), tone: 'primary' },
+      { label: 'Perlu persetujuan', value: s.approval_queue },
+      { label: 'Telah disetujui', value: s.outgoing_letters.approved },
+      { label: 'Disposisi menunggu saya', value: s.dispositions_to_me.pending },
+      { label: 'Keputusan saya', value: (s.my_approvals.approved ?? 0) + (s.my_approvals.rejected ?? 0) },
     ]
   }
   return [
-    { icon: Inbox, label: 'Surat masuk', value: s.incoming_letters.total, tone: 'info' },
-    { icon: Send, label: 'Surat keluar', value: s.outgoing_letters.total, tone: 'primary' },
-    { icon: FileCheck2, label: 'Disposisi saya terkirim', value: s.my_dispositions_sent.total, tone: 'primary' },
-    { icon: Archive, label: 'Arsip aktif', value: s.archives.active, tone: 'success' },
+    { label: 'Surat masuk', value: s.incoming_letters.total },
+    { label: 'Surat keluar', value: s.outgoing_letters.total },
+    { label: 'Disposisi saya terkirim', value: s.my_dispositions_sent.total },
+    { label: 'Arsip aktif', value: s.archives.active },
   ]
 })
 
@@ -179,38 +174,42 @@ onMounted(fetchReports)
 </script>
 
 <template>
-  <div>
+  <div class="sev-page">
     <PageHeader
       title="Laporan"
-      description="Rekapitulasi berbasis data aktual sesuai peran Anda."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Laporan' }]"
-    />
+    >
+      <template #actions>
+        <div class="sev-report-actions">
+          <AppButton variant="secondary" size="sm" :loading="exporting === 'incoming'" aria-label="Unduh Excel surat masuk" title="Unduh Excel surat masuk" @click="download('incoming')">
+            <ArrowDownToLine aria-hidden="true" /> <span>Masuk</span>
+          </AppButton>
+          <AppButton variant="secondary" size="sm" :loading="exporting === 'outgoing'" aria-label="Unduh Excel surat keluar" title="Unduh Excel surat keluar" @click="download('outgoing')">
+            <ArrowDownToLine aria-hidden="true" /> <span>Keluar</span>
+          </AppButton>
+        </div>
+      </template>
+    </PageHeader>
 
-    <div v-if="loading" class="sev-stats" aria-label="Memuat laporan">
-      <div v-for="n in 4" :key="n" class="sev-card sev-loading">
-        <AppSkeleton height="1.25rem" width="50%" />
-        <AppSkeleton height="2rem" width="40%" />
+    <div v-if="loading" class="sev-strip" aria-label="Memuat laporan">
+      <div v-for="n in 4" :key="n" class="sev-strip__loading">
+        <AppSkeleton height="1rem" width="50%" />
+        <AppSkeleton height="1.75rem" width="40%" />
       </div>
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat laporan" :description="loadError">
         <template #action><AppButton variant="primary" @click="fetchReports">Coba lagi</AppButton></template>
       </EmptyState>
     </div>
 
     <template v-else-if="summary">
-      <div class="sev-stats" aria-label="Ringkasan">
-        <StatCard
-          v-for="card in statCards"
-          :key="card.label"
-          :label="card.label"
-          :value="card.value"
-          :tone="card.tone"
-        >
-          <template #icon><component :is="card.icon" /></template>
-        </StatCard>
-      </div>
+      <dl class="sev-strip" aria-label="Ringkasan">
+        <div v-for="metric in metrics" :key="metric.label" class="sev-strip__item">
+          <dt>{{ metric.label }}</dt>
+          <dd>{{ metric.value ?? '—' }}</dd>
+        </div>
+      </dl>
 
       <div class="sev-charts">
         <section class="sev-card sev-chart" aria-label="Grafik volume bulanan">
@@ -241,18 +240,42 @@ onMounted(fetchReports)
         </section>
       </div>
 
-      <section class="sev-card sev-export" aria-label="Ekspor Excel">
-        <div>
-          <h2 class="sev-card-title">Ekspor Excel</h2>
-          <p class="sev-caption">Unduh rekapitulasi sesuai data yang dapat Anda akses, dengan filter status opsional.</p>
+      <section v-if="archiveBreakdown && scope !== 'kepala_sekolah'" class="sev-archive-recap">
+        <h2 class="sev-card-title">Rekap arsip berdasarkan kategori dan klasifikasi</h2>
+        <div class="sev-archive-recap__grid">
+          <article v-for="kind in archiveKinds" :key="kind.key" class="sev-card sev-archive-recap__card">
+            <h3 class="sev-card-title">{{ kind.label }}</h3>
+            <div class="sev-archive-recap__columns">
+              <div v-for="group in [
+                { key: 'by_category', label: 'Kategori' },
+                { key: 'by_classification', label: 'Klasifikasi' },
+              ]" :key="group.key">
+                <h4>{{ group.label }}</h4>
+                <dl v-if="archiveBreakdown[kind.key]?.[group.key]?.length" class="sev-archive-recap__list">
+                  <div v-for="row in archiveBreakdown[kind.key][group.key]" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.count }}</dd>
+                  </div>
+                </dl>
+                <p v-else class="sev-caption">Belum ada data arsip.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="sev-export" aria-label="Ekspor Excel">
+        <div class="sev-export__text">
+          <h2 class="sev-card-title">Filter ekspor</h2>
+          <p class="sev-caption">Sesuai data yang dapat Anda akses, dengan filter status opsional.</p>
         </div>
         <div class="sev-export__controls">
           <AppSelect
             v-model="exportStatus"
             label="Filter status ekspor"
             hide-label
+            placeholder="Semua status"
             :options="[
-              { value: '', label: 'Semua status' },
               { value: 'registered', label: 'Tercatat (masuk)' },
               { value: 'disposed', label: 'Didisposisi' },
               { value: 'in_progress', label: 'Diproses' },
@@ -264,12 +287,6 @@ onMounted(fetchReports)
               { value: 'archived', label: 'Diarsipkan' },
             ]"
           />
-          <AppButton variant="secondary" :loading="exporting === 'incoming'" @click="download('incoming')">
-            <ArrowDownToLine aria-hidden="true" /> Excel Surat Masuk
-          </AppButton>
-          <AppButton variant="secondary" :loading="exporting === 'outgoing'" @click="download('outgoing')">
-            <ArrowDownToLine aria-hidden="true" /> Excel Surat Keluar
-          </AppButton>
         </div>
       </section>
     </template>
@@ -277,26 +294,79 @@ onMounted(fetchReports)
 </template>
 
 <style scoped>
-.sev-stats {
+.sev-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
+  box-shadow: var(--shadow-sm);
 }
-.sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-charts { display: grid; grid-template-columns: 1.4fr 1fr; gap: var(--space-lg); margin-bottom: var(--space-lg); }
-.sev-chart { padding: var(--space-lg); min-width: 0; }
-.sev-chart__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-md); }
+.sev-strip__item { padding: var(--space-sm) var(--space-md); min-width: 0; }
+.sev-strip__item + .sev-strip__item { border-left: 1px solid var(--divider); }
+.sev-strip__item dt {
+  margin: 0;
+  font-size: 0.625rem; font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  color: var(--text-muted);
+}
+.sev-strip__item dd {
+  margin: 0.125rem 0 0;
+  font-size: var(--text-xl); font-weight: var(--font-extrabold); font-family: var(--font-mono);
+  letter-spacing: -0.02em;
+  color: var(--text-primary); overflow-wrap: anywhere;
+}
+.sev-strip__loading { padding: var(--space-sm) var(--space-md); display: flex; flex-direction: column; gap: var(--space-xs); }
+.sev-charts { display: grid; grid-template-columns: 1.4fr 1fr; gap: var(--space-md); }
+.sev-archive-recap { display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-archive-recap > .sev-card-title { margin: 0; }
+.sev-archive-recap__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.sev-archive-recap__card { padding: var(--space-md); min-width: 0; }
+.sev-archive-recap__card > .sev-card-title { margin: 0 0 var(--space-sm); }
+.sev-archive-recap__columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.sev-archive-recap__columns h4 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); }
+.sev-archive-recap__list { margin: 0; }
+.sev-archive-recap__list > div { display: flex; justify-content: space-between; gap: var(--space-sm); padding: 0.3rem 0; border-bottom: 1px solid var(--divider); }
+.sev-archive-recap__list dt { overflow-wrap: anywhere; color: var(--text-secondary); }
+.sev-archive-recap__list dd { margin: 0; font-family: var(--font-mono); font-weight: var(--font-bold); }
+.sev-chart {
+  padding: var(--space-md); min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-doc);
+}
+.sev-chart:first-child { border-top: 2px solid var(--ink); }
+.sev-chart__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-sm); }
 .sev-chart__head .sev-card-title { margin: 0; }
-.sev-chart__body { height: 18rem; position: relative; }
-.sev-chart__body--short { height: 16rem; }
-.sev-export { padding: var(--space-lg); display: flex; justify-content: space-between; gap: var(--space-lg); flex-wrap: wrap; align-items: center; }
-.sev-export__controls { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; }
+.sev-chart__body { height: 15rem; position: relative; }
+.sev-chart__body--short { height: 13.75rem; }
+.sev-export {
+  display: flex; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap; align-items: center;
+  padding-top: var(--space-md); border-top: 1px solid var(--border);
+}
+.sev-export__text { min-width: 0; }
+.sev-export__text .sev-caption { margin-top: 0.25rem; }
+.sev-export__controls { display: flex; gap: var(--space-xs); flex-wrap: wrap; align-items: center; }
+.sev-report-actions { display: flex; align-items: center; gap: 0.375rem; }
+.sev-report-actions :deep(.sev-btn) { min-height: 2.25rem; padding-inline: 0.625rem; }
+.sev-report-actions :deep(.sev-btn svg) { width: 0.9rem; height: 0.9rem; }
+@media (max-width: 640px) {
+  :deep(.sev-page-header) { flex-wrap: nowrap; align-items: center; }
+  :deep(.sev-page-header__main) { flex: 1 1 auto; min-width: 0; }
+  :deep(.sev-page-header__actions) { flex: 0 0 auto; }
+  .sev-report-actions :deep(.sev-btn) { min-height: 2.125rem; padding-inline: 0.5rem; font-size: var(--text-xs); }
+}
 @media (max-width: 1024px) {
   .sev-charts { grid-template-columns: 1fr; }
+  .sev-archive-recap__grid { grid-template-columns: 1fr; }
+  .sev-strip { grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); }
+  .sev-strip__item + .sev-strip__item { border-left: 0; }
 }
 @media (max-width: 480px) {
-  .sev-chart__body { height: 14rem; }
+  .sev-charts { order: 1; }
+  .sev-chart__body { height: 12.5rem; }
   .sev-export__controls > * { flex: 1 1 100%; }
 }
 </style>

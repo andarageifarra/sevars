@@ -1,109 +1,135 @@
 /**
- * SEVARS design tokens — single source of truth for the whole product.
- *
- * Brand: blue primary, navy/slate neutrals, white/light surfaces.
- * Semantic: green = success, amber = pending/warning,
- * red = danger/error, cyan = information.
- *
- * Every component and page MUST consume these variables.
- * No hardcoded repeated visual values outside this file.
+ * SEVARS visual system: a calm, document-first administrative workspace.
+ * Ink blue carries navigation and key actions; paper surfaces keep records readable.
  */
-
 :root {
-  /* ---------- Brand ---------- */
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --primary-active: #1e40af;
-  --primary-soft: #eff6ff;
-  --primary-border: #bfdbfe;
+  color-scheme: light;
+  --primary: #2563d8;
+  --primary-hover: #1e55bd;
+  --primary-active: #1948a4;
+  --primary-soft: #eaf1ff;
+  --primary-border: #cbdaf7;
+  --primary-ink: #1d478f;
+  --on-primary: #fff;
 
-  /* ---------- Surfaces ---------- */
-  --background: #f1f5f9;
-  --surface: #ffffff;
-  --surface-muted: #f8fafc;
-  --card: #ffffff;
+  --background: #f2f3f5;
+  --workspace-background: #f0f1f3;
+  --mobile-workspace: #f0f1f3;
+  --surface: #fff;
+  --surface-muted: #f7f8fa;
+  --card: #fff;
+  --sky-soft: #edf2fa;
+  --paper: #fff;
+  --paper-muted: #f8fafc;
+  --ledger: #f5f6f8;
+  --ledger-line: #e6e8ed;
 
-  /* ---------- Text ---------- */
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #94a3b8;
+  --text-primary: #172b48;
+  --text-secondary: #52647d;
+  --text-muted: #718096;
+  --border: #e0e3e8;
+  --divider: #eceef1;
+  --rule-strong: #cbd0d8;
 
-  /* ---------- Borders ---------- */
-  --border: #e2e8f0;
-  --divider: #eef2f7;
+  --accent: #78a5ef;
+  --accent-strong: #2563d8;
+  --accent-soft: #eaf1ff;
+  --accent-border: #cbdaf7;
+  --accent-tick: #8ab3f0;
 
-  /* ---------- Semantic ---------- */
-  --success: #16a34a;
-  --success-soft: #f0fdf4;
-  --success-border: #bbf7d0;
-  --warning: #d97706;
-  --warning-soft: #fffbeb;
-  --warning-border: #fde68a;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --danger-border: #fecaca;
-  --info: #0891b2;
-  --info-soft: #ecfeff;
-  --info-border: #a5f3fc;
+  --success: #18794e;
+  --success-soft: #eaf6ef;
+  --success-border: #bfe3cc;
+  --warning: #996515;
+  --warning-soft: #fff6e5;
+  --warning-border: #f0d69c;
+  --danger: #b93838;
+  --danger-soft: #fff0ef;
+  --danger-border: #efc5c1;
+  --info: #2563d8;
+  --info-soft: #eaf1ff;
+  --info-border: #cbdaf7;
 
-  /* ---------- Sidebar (dark navy) ---------- */
-  --sidebar: #0f172a;
-  --sidebar-hover: #1e293b;
-  --sidebar-active: #2563eb;
-  --sidebar-text: #cbd5e1;
-  --sidebar-text-dim: #64748b;
+  --sidebar: #fbfbfc;
+  --sidebar-deep: #f5f6f8;
+  --sidebar-hover: #f0f3f8;
+  --sidebar-active: #eaf1ff;
+  --sidebar-active-soft: #eaf1ff;
+  --sidebar-text: #334155;
+  --sidebar-text-dim: #748094;
+  --sidebar-rule: #e6e8ed;
+  --sidebar-active-text: #2457a6;
+  --mobile-nav-text: #52647d;
 
-  /* ---------- Typography ---------- */
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
-    Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --navy: #1d478f;
+  --navy-soft: #eaf1ff;
+  --ink: #2563d8;
+  --trail-done: #18794e;
+  --trail-done-soft: #eaf6ef;
+  --trail-current: #2563d8;
+  --trail-current-soft: #eaf1ff;
+  --trail-todo: #c4cfdd;
+  --trail-line: #d6dfe9;
+  --doc-frame: #d5deea;
+  --doc-head: #1d478f;
 
+  --brand-mark-sm: 1.5rem;
+  --brand-mark-md: 2rem;
+  --brand-mark-lg: 2.75rem;
+  --font-sans: Inter, "Segoe UI", Tahoma, Arial, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
   --text-3xl: 1.875rem;
-
+  --text-4xl: 2.375rem;
+  --text-5xl: 3rem;
   --font-regular: 400;
   --font-medium: 500;
   --font-semibold: 600;
   --font-bold: 700;
-
-  --leading-tight: 1.25;
+  --font-extrabold: 750;
+  --tracking-tight: -0.035em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.06em;
+  --tracking-ultra: 0.1em;
+  --leading-tight: 1.16;
+  --leading-snug: 1.32;
   --leading-normal: 1.5;
-  --leading-relaxed: 1.625;
+  --leading-relaxed: 1.65;
 
-  /* ---------- Spacing ---------- */
-  --space-xs: 0.25rem;
-  --space-sm: 0.5rem;
-  --space-md: 1rem;
-  --space-lg: 1.5rem;
-  --space-xl: 2rem;
-  --space-2xl: 3rem;
-  --space-3xl: 4rem;
+  --space-2xs: 0.125rem;
+  --space-xs: 0.375rem;
+  --space-sm: 0.625rem;
+  --space-md: 0.875rem;
+  --space-lg: 1.125rem;
+  --space-xl: 1.5rem;
+  --space-2xl: 2rem;
+  --space-3xl: 3rem;
+  --touch-target: 2.75rem;
+  --wave-width: 3rem;
+  --hero-height: 30rem;
+  --mobile-hero-photo-height: 13rem;
+  --mobile-split: 34%;
 
-  /* ---------- Radius ---------- */
   --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --radius-doc: 0.75rem;
   --radius-pill: 9999px;
-
-  /* ---------- Shadows (subtle) ---------- */
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.06);
-  --shadow-lg: 0 10px 15px -3px rgb(15 23 42 / 0.1), 0 4px 6px -4px rgb(15 23 42 / 0.08);
-
-  /* ---------- Transitions ---------- */
-  --transition-fast: 120ms ease;
-  --transition-normal: 200ms ease;
-  --transition-slow: 320ms ease;
-
-  /* ---------- Layout ---------- */
-  --sidebar-width: 16.5rem;
-  --sidebar-collapsed-width: 4.75rem;
+  --shadow-sm: 0 1px 2px rgb(21 42 72 / 0.04), 0 3px 10px rgb(21 42 72 / 0.035);
+  --shadow-md: 0 8px 24px -12px rgb(21 42 72 / 0.15);
+  --shadow-lg: 0 20px 48px -22px rgb(21 42 72 / 0.24);
+  --shadow-doc: 0 1px 2px rgb(21 42 72 / 0.04), 0 8px 20px -14px rgb(21 42 72 / 0.12);
+  --sidebar-width: 15.5rem;
+  --sidebar-collapsed-width: 4.5rem;
   --topbar-height: 4rem;
-  --content-max-width: 75rem;
+  --content-max-width: 100rem;
+  --content-wide-width: 100rem;
+  --transition-fast: 140ms ease;
+  --transition-normal: 200ms ease;
 }

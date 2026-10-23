@@ -4,8 +4,6 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SignatureResource;
-use App\Models\OutgoingLetter;
-use App\Models\QrVerification;
 use App\Models\Signature;
 use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
@@ -31,9 +29,9 @@ class SignatureController extends Controller
     }
 
     /**
-     * Sign an assigned slot. Sequential turn-taking is enforced by
-     * policy; when the last slot signs, the letter is marked signed
-     * and its QR verification activates.
+     * Sign an assigned internal-administration slot. Sequential
+     * turn-taking is enforced by policy; this does not change the
+     * outgoing-letter status or QR verification state.
      */
     public function sign(Request $request, Signature $signature): JsonResponse
     {
@@ -72,14 +70,9 @@ class SignatureController extends Controller
                 ->count();
 
             if ($remaining === 0) {
-                $letter->forceFill([
-                    'status' => OutgoingLetter::STATUS_SIGNED,
-                    'signed_at' => $now,
-                ])->save();
-
-                QrVerification::ensureFor($letter->id)
-                    ->forceFill(['is_active' => true, 'activated_at' => $now])
-                    ->save();
+                // Internal signing is an administrative record only. The actual
+                // signed document upload is what advances the letter to SIGNED.
+                $letter->refresh();
             }
 
             $locked->load('signer');
@@ -103,8 +96,8 @@ class SignatureController extends Controller
 
         return response()->json([
             'message' => $remaining === 0
-                ? 'Dokumen ditandatangani. Seluruh putaran selesai dan QR verifikasi aktif.'
-                : 'Dokumen ditandatangani.',
+                ? 'Catatan tanda tangan internal selesai.'
+                : 'Catatan tanda tangan internal dicatat.',
             'data' => new SignatureResource($signed),
         ]);
     }

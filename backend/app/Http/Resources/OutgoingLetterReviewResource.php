@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\OutgoingLetterReview;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\OutgoingLetterReview
+ * @mixin OutgoingLetterReview
  */
 class OutgoingLetterReviewResource extends JsonResource
 {

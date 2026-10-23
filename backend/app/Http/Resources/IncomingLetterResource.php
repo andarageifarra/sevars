@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\IncomingLetter;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\IncomingLetter
+ * @mixin IncomingLetter
  */
 class IncomingLetterResource extends JsonResource
 {
@@ -18,6 +19,14 @@ class IncomingLetterResource extends JsonResource
         return [
             'id' => $this->id,
             'registration_number' => $this->registration_number,
+            'agenda_sequence' => $this->agenda_sequence,
+            'agenda_year' => $this->agenda_year,
+            'classification_code_id' => $this->classification_code_id,
+            'classification_code' => $this->whenLoaded('classificationCode', fn () => [
+                'id' => $this->classificationCode->id,
+                'code' => $this->classificationCode->code,
+                'title' => $this->classificationCode->title,
+            ]),
             'letter_number' => $this->letter_number,
             'letter_date' => $this->letter_date?->toDateString(),
             'received_date' => $this->received_date?->toDateString(),
@@ -25,7 +34,13 @@ class IncomingLetterResource extends JsonResource
             'subject' => $this->subject,
             'description' => $this->description,
             'priority' => $this->priority,
+            'letter_nature' => $this->letter_nature,
             'status' => $this->status,
+            'verified_at' => $this->verified_at?->toIso8601String(),
+            'verified_by' => $this->whenLoaded('verifier', fn () => $this->verifier === null ? null : [
+                'id' => $this->verifier->id,
+                'name' => $this->verifier->name,
+            ]),
             'file' => $this->when($this->hasFile(), fn () => [
                 'name' => $this->file_name,
                 'mime' => $this->file_mime,

@@ -10,9 +10,11 @@ import AppTabs from '@/components/AppTabs.vue'
 import AppTextarea from '@/components/AppTextarea.vue'
 import AppTooltip from '@/components/AppTooltip.vue'
 import BaseModal from '@/components/BaseModal.vue'
+import BrandMark from '@/components/BrandMark.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DataTable from '@/components/DataTable.vue'
 import DocumentPreview from '@/components/DocumentPreview.vue'
+import DocumentTrail from '@/components/DocumentTrail.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileUploader from '@/components/FileUploader.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -23,6 +25,14 @@ import StatCard from '@/components/StatCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
 import WorkflowStepper from '@/components/WorkflowStepper.vue'
+import {
+  DOCUMENT_TRAIL_STEPS,
+  INCOMING_TRAIL_STEPS,
+  OUTGOING_TRAIL_STEPS,
+  canonicalTrailIndexForOutgoing,
+  incomingTrailIndex,
+  outgoingTrailIndex,
+} from '@/components/trails'
 import { useToastStore } from '@/stores/toast'
 
 const toast = useToastStore()
@@ -167,6 +177,46 @@ const steps = [
       />
     </section>
 
+    <section class="sev-preview__section sev-card" aria-label="Contoh identitas SEVARS">
+      <h2 class="sev-section-title">BrandMark — aset asli</h2>
+      <div class="sev-preview__row sev-preview__row--marks">
+        <BrandMark variant="sevars" size="lg" />
+        <BrandMark variant="school" size="lg" />
+        <BrandMark variant="lockup" size="lg" />
+      </div>
+      <div class="sev-preview__row sev-preview__row--marks sev-preview__row--dark">
+        <BrandMark variant="sevars" size="md" theme="dark" />
+        <BrandMark variant="lockup" size="md" theme="dark" />
+      </div>
+    </section>
+
+    <section class="sev-preview__section sev-card" aria-label="Contoh document trail">
+      <h2 class="sev-section-title">DocumentTrail — dari status asli</h2>
+      <p class="sev-eyebrow">Surat keluar · in_review</p>
+      <DocumentTrail :steps="OUTGOING_TRAIL_STEPS" :active="outgoingTrailIndex('in_review')" />
+      <hr class="sev-divider" />
+      <p class="sev-eyebrow">Surat masuk · disposed</p>
+      <DocumentTrail :steps="INCOMING_TRAIL_STEPS" :active="incomingTrailIndex('disposed')" />
+      <hr class="sev-divider" />
+      <p class="sev-eyebrow">Kanonik · approved</p>
+      <DocumentTrail :steps="DOCUMENT_TRAIL_STEPS" :active="canonicalTrailIndexForOutgoing('approved')" />
+      <hr class="sev-divider" />
+      <p class="sev-eyebrow">Vertikal · signed (semua selesai saat archived)</p>
+      <div class="sev-preview__trail-grid">
+        <DocumentTrail
+          :steps="OUTGOING_TRAIL_STEPS"
+          :active="outgoingTrailIndex('signed')"
+          orientation="vertical"
+        />
+        <DocumentTrail
+          :steps="OUTGOING_TRAIL_STEPS"
+          :active="outgoingTrailIndex('archived')"
+          orientation="vertical"
+          compact
+        />
+      </div>
+    </section>
+
     <BaseModal :open="modalOpen" title="Contoh modal" @close="modalOpen = false">
       <p class="sev-body">Contoh isi modal dengan perilaku backdrop, Escape, dan mode hampir-layar-penuh di seluler.</p>
       <template #footer>
@@ -189,6 +239,13 @@ const steps = [
 section.sev-preview__section:not(.sev-card) { padding: 0; }
 .sev-preview__section .sev-section-title { margin-bottom: var(--space-md); }
 .sev-preview__row { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; margin-bottom: var(--space-md); }
+.sev-preview__row--marks { gap: var(--space-xl); }
+.sev-preview__row--dark { background: var(--sidebar); border-radius: var(--radius-md); padding: var(--space-md); }
+.sev-preview__trail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xl); }
+.sev-preview__section .sev-eyebrow { margin-bottom: var(--space-sm); }
+@media (max-width: 640px) {
+  .sev-preview__trail-grid { grid-template-columns: 1fr; }
+}
 .sev-preview__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-md); margin-bottom: var(--space-md); }
 .sev-preview__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-md); }
 </style>

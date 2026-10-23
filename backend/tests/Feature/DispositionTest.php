@@ -19,6 +19,8 @@ class DispositionTest extends TestCase
 
     private User $kepala;
 
+    private User $kepalaTu;
+
     private User $stranger;
 
     protected function setUp(): void
@@ -27,6 +29,7 @@ class DispositionTest extends TestCase
         $this->seed(RoleSeeder::class);
 
         $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
+        $this->kepalaTu = $this->makeUser(Role::KEPALA_TU, 'kepala-tu@example.com');
         $this->kepala = $this->makeUser(Role::KEPALA_SEKOLAH, 'kepala@example.com');
         $this->stranger = $this->makeUser(Role::KEPALA_SEKOLAH, 'stranger@example.com');
     }
@@ -45,54 +48,71 @@ class DispositionTest extends TestCase
         return IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
     }
 
+    private function verifiedLetter(): IncomingLetter
+    {
+        $letter = $this->letter();
+        $letter->forceFill([
+            'status' => IncomingLetter::STATUS_VERIFIED,
+            'verified_by' => $this->kepalaTu->id,
+            'verified_at' => now(),
+        ])->save();
+
+        return $letter->fresh();
+    }
+
     public function test_guest_cannot_access_dispositions(): void
     {
         $letter = $this->letter();
         $this->getJson("/api/v1/incoming-letters/{$letter->id}/dispositions")->assertUnauthorized();
     }
 
-    public function test_staf_creates_disposition_and_letter_advances(): void
+    public function test_staf_cannot_create_disposition_before_principal_review(): void
     {
         $letter = $this->letter();
         Sanctum::actingAs($this->staf);
 
         $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
             'to_user_id' => $this->kepala->id,
-            'instruction' => 'Mohon arahan lebih lanjut.',
-        ])->assertCreated()->assertJsonPath('data.status', Disposition::STATUS_PENDING);
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
+        ])->assertForbidden();
 
-        $this->assertDatabaseHas('dispositions', [
-            'incoming_letter_id' => $letter->id,
-            'from_user_id' => $this->staf->id,
-            'to_user_id' => $this->kepala->id,
-        ]);
-        $this->assertSame(IncomingLetter::STATUS_DISPOSED, $letter->fresh()->status);
+        $this->assertDatabaseMissing('dispositions', ['incoming_letter_id' => $letter->id]);
+        $this->assertSame(IncomingLetter::STATUS_REGISTERED, $letter->fresh()->status);
     }
 
     public function test_disposition_to_inactive_user_rejected(): void
     {
-        $letter = $this->letter();
+        $letter = $this->verifiedLetter();
         $pending = $this->makeUser(Role::STAF_TU, 'pending@example.com', ['status' => User::STATUS_PENDING]);
-        Sanctum::actingAs($this->staf);
+        Sanctum::actingAs($this->kepala);
 
         $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
             'to_user_id' => $pending->id,
-            'instruction' => 'Coba.',
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
         ])->assertUnprocessable()->assertJsonValidationErrors('to_user_id');
     }
 
-    public function test_kepala_cannot_create_disposition(): void
+    public function test_kepala_can_create_disposition_for_staff(): void
     {
-        $letter = $this->letter();
+        $letter = $this->verifiedLetter();
         Sanctum::actingAs($this->kepala);
 
         $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
             'to_user_id' => $this->staf->id,
-            'instruction' => 'Coba.',
-        ])->assertForbidden();
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
+        ])->assertCreated()->assertJsonPath('data.status', Disposition::STATUS_PENDING);
+
+        $this->assertDatabaseHas('dispositions', [
+            'incoming_letter_id' => $letter->id,
+            'from_user_id' => $this->kepala->id,
+            'to_user_id' => $this->staf->id,
+        ]);
     }
 
-    public function test_recipient_views_but_stranger_cannot(): void
+    public function test_kepala_users_can_view_incoming_registry(): void
     {
         $letter = $this->letter();
         $disp = $letter->dispositions()->forceCreate([
@@ -111,20 +131,44 @@ class DispositionTest extends TestCase
         $this->getJson("/api/v1/incoming-letters/{$letter->id}/dispositions")->assertForbidden();
     }
 
-    public function test_recipient_respond_flow_with_transition_rules(): void
+    public function test_recipient_can_resolve_disposition_notification_target(): void
     {
         $letter = $this->letter();
+        $disp = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->kepala->id,
+            'to_user_id' => $this->staf->id,
+            'instruction' => 'Buka dokumen terkait.',
+            'status' => Disposition::STATUS_PENDING,
+            'forwarded_at' => now(),
+        ]);
 
-        // Create through the API so the letter follows the real flow.
         Sanctum::actingAs($this->staf);
+        $this->getJson("/api/v1/dispositions/{$disp->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $disp->id)
+            ->assertJsonPath('data.incoming_letter_id', $letter->id)
+            ->assertJsonPath('data.incoming_letter.id', $letter->id);
+
+        Sanctum::actingAs($this->stranger);
+        $this->getJson("/api/v1/dispositions/{$disp->id}")->assertForbidden();
+    }
+
+    public function test_recipient_respond_flow_with_transition_rules(): void
+    {
+        $letter = $this->verifiedLetter();
+
+        Sanctum::actingAs($this->kepala);
         $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
-            'to_user_id' => $this->kepala->id,
-            'instruction' => 'Mohon arahan.',
+            'to_user_id' => $this->staf->id,
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
         ])->assertCreated();
         $this->assertSame(IncomingLetter::STATUS_DISPOSED, $letter->fresh()->status);
 
         $disp = Disposition::where('incoming_letter_id', $letter->id)->firstOrFail();
-        Sanctum::actingAs($this->kepala);
+        Sanctum::actingAs($this->kepalaTu);
+        $this->postJson("/api/v1/dispositions/{$disp->id}/forward")->assertOk();
+        Sanctum::actingAs($this->staf);
 
         // Same-state response is not a forward transition.
         $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", ['status' => 'pending'])
@@ -178,19 +222,19 @@ class DispositionTest extends TestCase
         ]);
 
         Sanctum::actingAs($this->staf);
-        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Revisi.'])
+        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Koordinasi/Konfirmasikan'])
             ->assertOk();
-        $this->assertSame('Revisi.', $disp->fresh()->instruction);
+        $this->assertSame('Koordinasi/Konfirmasikan', $disp->fresh()->instruction);
 
         // Recipient cannot rewrite the instruction.
         Sanctum::actingAs($this->kepala);
-        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Diubah penerima.'])
+        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Masuk ke arsip'])
             ->assertForbidden();
 
         // After processing starts, the instruction is frozen.
         $disp->forceFill(['status' => Disposition::STATUS_IN_PROGRESS])->save();
         Sanctum::actingAs($this->staf);
-        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Terlambat.'])
+        $this->patchJson("/api/v1/dispositions/{$disp->id}", ['instruction' => 'Masuk ke arsip'])
             ->assertForbidden();
     }
 
@@ -215,5 +259,84 @@ class DispositionTest extends TestCase
             'status' => Disposition::STATUS_IN_PROGRESS,
         ]);
         $this->deleteJson("/api/v1/dispositions/{$disp2->id}")->assertForbidden();
+    }
+
+    public function test_deadline_is_returned_with_real_status(): void
+    {
+        $letter = $this->verifiedLetter();
+        Sanctum::actingAs($this->kepala);
+
+        $response = $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $this->staf->id,
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
+            'due_at' => now()->addDay()->toDateTimeString(),
+        ])->assertCreated();
+
+        $disposition = Disposition::findOrFail($response->json('data.id'));
+        $this->assertSame('approaching', $response->json('data.deadline_status'));
+
+        $disposition->forceFill(['due_at' => now()->subDay()])->save();
+        $this->assertSame('overdue', $disposition->fresh()->deadlineStatus());
+    }
+
+    public function test_letter_is_not_completed_until_all_dispositions_are_completed(): void
+    {
+        $letter = $this->verifiedLetter();
+        Sanctum::actingAs($this->kepala);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $this->staf->id,
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
+        ])->assertCreated();
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'to_user_id' => $this->stranger->id,
+            'target_unit' => 'kesiswaan',
+            'instruction' => 'Koordinasi/Konfirmasikan',
+        ])->assertCreated();
+
+        $first = Disposition::where('incoming_letter_id', $letter->id)
+            ->where('to_user_id', $this->staf->id)
+            ->firstOrFail();
+        $second = Disposition::where('incoming_letter_id', $letter->id)
+            ->where('to_user_id', $this->stranger->id)
+            ->firstOrFail();
+        Sanctum::actingAs($this->kepalaTu);
+        $this->postJson("/api/v1/dispositions/{$first->id}/forward")->assertOk();
+        $this->postJson("/api/v1/dispositions/{$second->id}/forward")->assertOk();
+        Sanctum::actingAs($this->staf);
+        $this->patchJson("/api/v1/dispositions/{$first->id}/respond", [
+            'status' => Disposition::STATUS_IN_PROGRESS,
+        ])->assertOk();
+        $this->patchJson("/api/v1/dispositions/{$first->id}/respond", [
+            'status' => Disposition::STATUS_COMPLETED,
+            'note' => 'Tindakan pertama selesai.',
+        ])->assertOk();
+
+        $this->assertSame(IncomingLetter::STATUS_IN_PROGRESS, $letter->fresh()->status);
+    }
+
+    public function test_deadline_reminder_is_sent_once_per_day(): void
+    {
+        $letter = $this->letter();
+        $disposition = $letter->dispositions()->forceCreate([
+            'from_user_id' => $this->staf->id,
+            'to_user_id' => $this->kepala->id,
+            'instruction' => 'Segera diproses.',
+            'status' => Disposition::STATUS_PENDING,
+            'due_at' => now()->subDay(),
+        ]);
+
+        $this->artisan('notifications:deadline-reminders')->assertSuccessful();
+        $this->artisan('notifications:deadline-reminders')->assertSuccessful();
+
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $this->kepala->id,
+            'type' => 'disposition.deadline_overdue',
+            'related_type' => 'disposition',
+            'related_id' => $disposition->id,
+        ]);
+        $this->assertDatabaseCount('notifications', 1);
     }
 }

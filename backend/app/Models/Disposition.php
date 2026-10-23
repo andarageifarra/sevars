@@ -19,6 +19,37 @@ class Disposition extends Model
     public const STATUS_COMPLETED = 'completed';
 
     /**
+     * @return array<string, string>
+     */
+    public static function allowedTargetUnits(): array
+    {
+        return [
+            'wmm' => 'WMM',
+            'kesiswaan' => 'Kesiswaan',
+            'kurikulum' => 'Kurikulum',
+            'sarana_prasarana' => 'Sarana Prasarana',
+            'hubin_humas' => 'Hubin/Humas',
+            'kepala_tu' => 'Kepala TU',
+            'bp_bk' => 'BP/BK',
+            'ketua_program' => 'Ketua Program',
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function allowedInstructions(): array
+    {
+        return [
+            'Proses lebih lanjut',
+            'Koordinasi/Konfirmasikan',
+            'Masuk ke arsip',
+            'Diskusikan dengan Kepala Sekolah',
+            'Berikan surat jawaban',
+        ];
+    }
+
+    /**
      * @return string[]
      */
     public static function allowedStatuses(): array
@@ -48,6 +79,9 @@ class Disposition extends Model
      */
     protected $fillable = [
         'instruction',
+        'instruction_note',
+        'target_unit',
+        'due_at',
     ];
 
     /**
@@ -56,7 +90,9 @@ class Disposition extends Model
     protected function casts(): array
     {
         return [
+            'due_at' => 'datetime',
             'responded_at' => 'datetime',
+            'forwarded_at' => 'datetime',
         ];
     }
 
@@ -82,5 +118,22 @@ class Disposition extends Model
     public function toUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'to_user_id');
+    }
+
+    public function deadlineStatus(): string
+    {
+        if ($this->status === self::STATUS_COMPLETED) {
+            return 'completed';
+        }
+
+        if ($this->due_at === null) {
+            return 'none';
+        }
+
+        if ($this->due_at->isPast()) {
+            return 'overdue';
+        }
+
+        return $this->due_at->lte(now()->addDays(3)) ? 'approaching' : 'on_time';
     }
 }

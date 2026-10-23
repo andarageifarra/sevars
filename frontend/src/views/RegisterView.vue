@@ -1,5 +1,5 @@
 <script setup>
-import { CheckCircle2, Info, UserPlus } from 'lucide-vue-next'
+import { CheckCircle2, UserPlus } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { register as apiRegister } from '@/api/auth'
 import { toApiError } from '@/api/client'
@@ -21,6 +21,11 @@ const fieldErrors = ref({})
 const formError = ref('')
 const loading = ref(false)
 const registeredEmail = ref('')
+const signatureImage = ref(null)
+
+function onSignatureSelected(event) {
+  signatureImage.value = event.target.files?.[0] ?? null
+}
 
 async function handleRegister() {
   if (loading.value) return
@@ -29,18 +34,18 @@ async function handleRegister() {
   loading.value = true
 
   try {
-    const payload = {
-      name: form.value.name.trim(),
-      email: form.value.email.trim(),
-      password: form.value.password,
-      password_confirmation: form.value.password_confirmation,
-    }
-    if (form.value.nip.trim()) payload.nip = form.value.nip.trim()
-    if (form.value.position.trim()) payload.position = form.value.position.trim()
-    if (form.value.phone.trim()) payload.phone = form.value.phone.trim()
+    const payload = new FormData()
+    payload.append('name', form.value.name.trim())
+    payload.append('email', form.value.email.trim())
+    payload.append('password', form.value.password)
+    payload.append('password_confirmation', form.value.password_confirmation)
+    if (form.value.nip.trim()) payload.append('nip', form.value.nip.trim())
+    if (form.value.position.trim()) payload.append('position', form.value.position.trim())
+    if (form.value.phone.trim()) payload.append('phone', form.value.phone.trim())
+    if (signatureImage.value) payload.append('signature_image', signatureImage.value)
 
     const { data } = await apiRegister(payload)
-    registeredEmail.value = data?.data?.email ?? payload.email
+    registeredEmail.value = data?.data?.email ?? form.value.email.trim()
   } catch (error) {
     const apiError = toApiError(error)
     if (apiError.status === 422) {
@@ -60,25 +65,27 @@ async function handleRegister() {
 <template>
   <AuthLayout
     title="Daftar Akun Staf TU"
-    subtitle="Registrasi terbuka untuk Staf Tata Usaha. Akun Kepala Sekolah dan Admin dibuat oleh administrator."
+    subtitle="Khusus Staf TU — memerlukan persetujuan Admin."
   >
-    <div v-if="registeredEmail" class="sev-success" role="status">
-      <CheckCircle2 class="sev-success__icon" aria-hidden="true" />
-      <h2 class="sev-card-title">Pendaftaran terkirim</h2>
+    <!-- State Berhasil Terdaftar -->
+    <div v-if="registeredEmail" class="sev-success-card" role="status">
+      <div class="sev-success__icon-wrap">
+        <CheckCircle2 class="sev-success__icon" aria-hidden="true" />
+      </div>
+      <h2 class="sev-card-title">Pendaftaran Terkirim</h2>
       <p class="sev-body">
-        Akun <strong>{{ registeredEmail }}</strong> telah terdaftar sebagai Staf TU.
-        Registrasi akan menunggu persetujuan Admin sebelum akun dapat digunakan.
+        Permohonan akun untuk <strong>{{ registeredEmail }}</strong> berhasil dikirim. Menunggu persetujuan Admin sebelum akun dapat digunakan untuk masuk.
       </p>
-      <AppButton variant="primary" block to="/login">Kembali ke halaman masuk</AppButton>
+      <AppButton variant="primary" block to="/login" class="sev-btn-submit">
+        Kembali ke Halaman Masuk
+      </AppButton>
     </div>
 
+    <!-- Form Pendaftaran -->
     <form v-else class="sev-form" novalidate @submit.prevent="handleRegister">
-      <div class="sev-notice" role="note">
-        <Info aria-hidden="true" />
-        <p>Registrasi akan menunggu persetujuan Admin sebelum akun dapat digunakan.</p>
+      <div v-if="formError" class="sev-alert" role="alert">
+        {{ formError }}
       </div>
-
-      <div v-if="formError" class="sev-alert" role="alert">{{ formError }}</div>
 
       <TextInput
         v-model="form.name"
@@ -88,6 +95,7 @@ async function handleRegister() {
         required
         :error="fieldErrors.name || ''"
       />
+
       <TextInput
         v-model="form.email"
         label="Email"
@@ -97,6 +105,7 @@ async function handleRegister() {
         required
         :error="fieldErrors.email || ''"
       />
+
       <div class="sev-form__grid">
         <TextInput
           v-model="form.password"
@@ -116,6 +125,7 @@ async function handleRegister() {
           required
         />
       </div>
+
       <div class="sev-form__grid">
         <TextInput
           v-model="form.nip"
@@ -132,6 +142,7 @@ async function handleRegister() {
           :error="fieldErrors.phone || ''"
         />
       </div>
+
       <TextInput
         v-model="form.position"
         label="Jabatan (opsional)"
@@ -139,47 +150,131 @@ async function handleRegister() {
         :error="fieldErrors.position || ''"
       />
 
-      <AppButton type="submit" variant="primary" block :loading="loading">
-        <UserPlus aria-hidden="true" /> Daftar
+      <label class="sev-signature-field">
+        <span class="sev-field__label">Tanda tangan (PNG/JPG, maks. 2 MB) <strong aria-hidden="true">*</strong></span>
+        <input
+          type="file"
+          accept="image/png,image/jpeg"
+          required
+          @change="onSignatureSelected"
+        />
+        <span v-if="fieldErrors.signature_image" class="sev-field__error" role="alert">{{ fieldErrors.signature_image }}</span>
+      </label>
+
+      <AppButton type="submit" variant="primary" block :loading="loading" class="sev-btn-submit">
+        <UserPlus aria-hidden="true" /> Daftar Sekarang
       </AppButton>
 
       <p class="sev-form__foot">
         Sudah memiliki akun?
-        <router-link to="/login">Masuk ke SEVARS</router-link>
+        <router-link to="/login" class="sev-link">Masuk ke SEVARS</router-link>
       </p>
     </form>
   </AuthLayout>
 </template>
 
 <style scoped>
-.sev-form { display: flex; flex-direction: column; gap: var(--space-md); }
-.sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
-.sev-notice {
-  display: flex; gap: var(--space-sm); align-items: flex-start;
-  margin: 0 0 var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  background: var(--info-soft);
-  border: 1px solid var(--info-border);
-  font-size: var(--text-sm);
-  color: var(--info);
+*, *::before, *::after {
+  box-sizing: border-box;
 }
-.sev-notice svg { width: 1.125rem; height: 1.125rem; flex-shrink: 0; margin-top: 0.125rem; }
-.sev-notice p { margin: 0; }
+
+.sev-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: 100%;
+}
+
+.sev-form__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.7rem;
+}
+.sev-signature-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--text-sm); }
+
+/* Alert Error */
 .sev-alert {
-  margin: 0 0 var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  border: 1px solid var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger);
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  background: #fef2f2;
+  color: #dc2626;
+  line-height: 1.4;
 }
-.sev-form__foot { margin: var(--space-sm) 0 0; font-size: var(--text-sm); color: var(--text-muted); text-align: center; }
-.sev-success { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-sm); }
-.sev-success__icon { width: 3rem; height: 3rem; color: var(--success); }
-.sev-success .sev-body { margin-bottom: var(--space-md); }
-@media (max-width: 480px) {
-  .sev-form__grid { grid-template-columns: 1fr; }
+
+/* Button & Link Styling */
+.sev-btn-submit {
+  margin-top: 0.15rem;
+  min-height: 42px;
+  font-weight: 700;
+}
+
+.sev-form__foot {
+  margin: 0.2rem 0 0;
+  font-size: 0.875rem;
+  color: #64748b;
+  text-align: center;
+}
+
+.sev-link {
+  color: #0284c7;
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.sev-link:hover {
+  color: #0369a1;
+  text-decoration: underline;
+}
+
+/* Success Card View */
+.sev-success-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+
+.sev-success__icon-wrap {
+  width: 3.75rem;
+  height: 3.75rem;
+  background: #f0fdf4;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(34, 197, 94, 0.25);
+}
+
+.sev-success__icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  color: #16a34a;
+}
+
+.sev-card-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sev-body {
+  margin: 0 0 0.5rem;
+  font-size: 0.925rem;
+  color: #475569;
+  line-height: 1.5;
+}
+
+@media (max-width: 520px) {
+  .sev-form__grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

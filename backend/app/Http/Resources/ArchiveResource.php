@@ -2,12 +2,13 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Archive;
 use App\Models\IncomingLetter;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\Archive
+ * @mixin Archive
  */
 class ArchiveResource extends JsonResource
 {

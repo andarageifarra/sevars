@@ -11,11 +11,11 @@ class VerifyController extends Controller
     /**
      * Public document verification. No authentication required by
      * design — the code itself is the unguessable credential.
-     * Scan counts only accrue on active (signed) documents.
+     * Scan counts accrue after Kepala Sekolah completes TTE and activates its QR.
      */
     public function show(string $code): JsonResponse
     {
-        $qr = QrVerification::with(['outgoingLetter.signatures.signer'])
+        $qr = QrVerification::with('outgoingLetter.signer')
             ->where('code', $code)
             ->first();
 
@@ -30,7 +30,7 @@ class VerifyController extends Controller
 
         if (! $qr->is_active || $letter === null) {
             return response()->json([
-                'message' => 'Dokumen belum memenuhi syarat verifikasi (belum selesai ditandatangani).',
+                'message' => 'Surat belum diterbitkan dan belum memenuhi syarat verifikasi.',
                 'data' => ['active' => false, 'found' => true],
             ], 200);
         }
@@ -38,7 +38,7 @@ class VerifyController extends Controller
         $qr->increment('scan_count');
 
         return response()->json([
-            'message' => 'Dokumen terverifikasi.',
+            'message' => 'Surat ini telah diterbitkan secara resmi melalui SEVARS. Data penandatangan, nomor surat, dan status penerbitan tercatat di sistem.',
             'data' => [
                 'active' => true,
                 'found' => true,
@@ -48,14 +48,8 @@ class VerifyController extends Controller
                     'subject' => $letter->subject,
                     'status' => $letter->status,
                     'signed_at' => $letter->signed_at?->toIso8601String(),
+                    'signer' => $letter->signer?->name,
                 ],
-                'signatures' => $letter->signatures->map(fn ($signature) => [
-                    'signer' => $signature->signer?->name,
-                    'order' => $signature->sign_order,
-                    'mode' => $signature->mode,
-                    'status' => $signature->status,
-                    'signed_at' => $signature->signed_at?->toIso8601String(),
-                ]),
                 'scan_count' => $qr->scan_count,
             ],
         ]);

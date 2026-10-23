@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Retention;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\Retention
+ * @mixin Retention
  */
 class RetentionResource extends JsonResource
 {

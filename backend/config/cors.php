@@ -6,9 +6,8 @@ return [
     | Cross-Origin Resource Sharing
     |--------------------------------------------------------------------------
     |
-    | API is consumed by the Vue SPA at FRONTEND_URL. Credentials are not
-    | cookie-based (Sanctum bearer tokens), but preflight must still pass
-    | when the frontend is deployed on a different domain.
+    | The Vue SPA is hosted separately from the API. Allow the production
+    | frontend domains and the local Vite origins used during development.
     |
     */
 
@@ -16,10 +15,14 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => array_values(array_filter(array_map(
-        'trim',
-        explode(',', (string) env('FRONTEND_URL', 'http://localhost:5173'))
-    ))),
+    'allowed_origins' => [
+        'https://sevars.my.id',
+        'https://www.sevars.my.id',
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:5174',
+        'http://127.0.0.1:5174',
+    ],
 
     'allowed_origins_patterns' => [],
 
@@ -29,5 +32,5 @@ return [
 
     'max_age' => 0,
 
-    'supports_credentials' => false,
+    'supports_credentials' => true,
 ];

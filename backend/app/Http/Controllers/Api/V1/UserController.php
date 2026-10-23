@@ -8,12 +8,35 @@ use App\Http\Requests\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class UserController extends Controller
 {
+    public function profilePhoto(string $filename): BinaryFileResponse
+    {
+        $path = 'profile-photos/'.$filename;
+        $disk = Storage::disk('public');
+
+        abort_unless($disk->exists($path), 404);
+
+        return response()->file($disk->path($path));
+    }
+
+    public function signatureImage(string $filename): BinaryFileResponse
+    {
+        $path = 'signature-images/'.$filename;
+        $disk = Storage::disk('public');
+
+        abort_unless($disk->exists($path), 404);
+
+        return response()->file($disk->path($path));
+    }
+
     /**
      * Active accounts eligible as disposition recipients.
      * Any authenticated user may list them (id + name only);
@@ -64,10 +87,14 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request): JsonResponse
     {
+        $validated = $request->validated();
         $user = User::create([
-            ...$request->validated(),
+            ...collect($validated)->except('signature_image')->all(),
             'status' => $request->input('status', User::STATUS_ACTIVE),
         ]);
+        $user->forceFill([
+            'signature_image_path' => $request->file('signature_image')->store('signature-images', 'public'),
+        ])->save();
 
         // Approval metadata is system-managed, never mass-assigned.
         $user->forceFill([
@@ -115,6 +142,64 @@ class UserController extends Controller
         ]);
     }
 
+    public function uploadProfilePhoto(Request $request, User $user): JsonResponse
+    {
+        Gate::authorize('update', $user);
+        $validated = $request->validate([
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+        ]);
+
+        if ($user->profile_photo_path) {
+            Storage::disk('public')->delete($user->profile_photo_path);
+        }
+
+        $user->profile_photo_path = $validated['photo']->store('profile-photos', 'public');
+        $user->save();
+        $user->load('role');
+
+        return response()->json([
+            'message' => 'Foto profil diperbarui.',
+            'data' => new UserResource($user),
+        ]);
+    }
+
+    public function uploadSignature(Request $request, User $user): JsonResponse
+    {
+        Gate::authorize('update', $user);
+        $validated = $request->validate([
+            'signature_image' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
+        ]);
+
+        $newPath = $validated['signature_image']->store('signature-images', 'public');
+        if ($user->signature_image_path) {
+            Storage::disk('public')->delete($user->signature_image_path);
+        }
+        $user->forceFill(['signature_image_path' => $newPath])->save();
+        $user->load('role');
+
+        return response()->json([
+            'message' => 'Tanda tangan akun diperbarui.',
+            'data' => new UserResource($user),
+        ]);
+    }
+
+    public function deleteProfilePhoto(Request $request, User $user): JsonResponse
+    {
+        Gate::authorize('update', $user);
+        if ($user->profile_photo_path) {
+            Storage::disk('public')->delete($user->profile_photo_path);
+            $user->profile_photo_path = null;
+            $user->save();
+        }
+
+        $user->load('role');
+
+        return response()->json([
+            'message' => 'Foto profil dihapus.',
+            'data' => new UserResource($user),
+        ]);
+    }
+
     public function destroy(User $user): JsonResponse
     {
         Gate::authorize('delete', $user);
@@ -140,6 +225,7 @@ class UserController extends Controller
         $user->load('role');
 
         ActivityLogger::log('users.approve', $user, "Akun {$user->email} disetujui.");
+        NotificationService::sendToUser($user, 'user.approved', 'Akun disetujui', 'Akun Anda sudah aktif dan dapat digunakan.');
 
         return response()->json([
             'message' => 'User approved.',
@@ -155,6 +241,7 @@ class UserController extends Controller
         $user->load('role');
 
         ActivityLogger::log('users.reject', $user, "Pendaftaran {$user->email} ditolak.");
+        NotificationService::sendToUser($user, 'user.rejected', 'Pendaftaran ditolak', 'Pendaftaran akun Anda ditolak.');
 
         return response()->json([
             'message' => 'User rejected.',

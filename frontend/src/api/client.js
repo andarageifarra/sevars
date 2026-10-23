@@ -1,6 +1,21 @@
 import axios from 'axios'
+import { ref } from 'vue'
 
 const TOKEN_KEY = 'sevars_token'
+export const isApiLoading = ref(false)
+
+let activeRequests = 0
+let loadingTimer = null
+
+function finishApiRequest() {
+  activeRequests = Math.max(0, activeRequests - 1)
+
+  if (activeRequests) return
+
+  clearTimeout(loadingTimer)
+  loadingTimer = null
+  isApiLoading.value = false
+}
 
 export function getToken() {
   try {
@@ -19,10 +34,10 @@ export function setToken(token) {
   }
 }
 
-const FALLBACK_BASE_URL = 'http://localhost:8000/api/v1'
+const FALLBACK_BASE_URL = 'https://api.sevars.my.id/api/v1'
 
 if (!import.meta.env.VITE_API_BASE_URL) {
-  console.warn('[SEVARS] VITE_API_BASE_URL missing, falling back to localhost.')
+  console.warn('[SEVARS] VITE_API_BASE_URL missing, using the production API URL.')
 }
 
 const client = axios.create({
@@ -35,6 +50,14 @@ const client = axios.create({
 })
 
 client.interceptors.request.use((config) => {
+  activeRequests += 1
+
+  if (activeRequests === 1) {
+    loadingTimer = setTimeout(() => {
+      if (activeRequests) isApiLoading.value = true
+    }, 180)
+  }
+
   const token = getToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
@@ -47,8 +70,13 @@ export function setUnauthorizedHandler(handler) {
 }
 
 client.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    finishApiRequest()
+    return response
+  },
   (error) => {
+    finishApiRequest()
+
     if (error.response?.status === 401 && typeof onUnauthorized === 'function') {
       onUnauthorized()
     }

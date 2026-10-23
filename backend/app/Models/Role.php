@@ -15,6 +15,8 @@ class Role extends Model
 
     public const STAF_TU = 'staf_tu';
 
+    public const KEPALA_TU = 'kepala_tu';
+
     public const KEPALA_SEKOLAH = 'kepala_sekolah';
 
     /**
@@ -27,6 +29,7 @@ class Role extends Model
         return [
             self::ADMIN,
             self::STAF_TU,
+            self::KEPALA_TU,
             self::KEPALA_SEKOLAH,
         ];
     }

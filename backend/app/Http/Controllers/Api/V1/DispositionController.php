@@ -9,8 +9,11 @@ use App\Http\Requests\UpdateDispositionRequest;
 use App\Http\Resources\DispositionResource;
 use App\Models\Disposition;
 use App\Models\IncomingLetter;
+use App\Models\Role;
 use App\Services\ActivityLogger;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class DispositionController extends Controller
@@ -30,10 +33,41 @@ class DispositionController extends Controller
         ]);
     }
 
+    public function assigned(Request $request): JsonResponse
+    {
+        $dispositions = Disposition::query()
+            ->where('to_user_id', $request->user()->id)
+            ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+            ->whereNotNull('forwarded_at')
+            ->with('incomingLetter')
+            ->orderByRaw('due_at IS NULL')
+            ->orderBy('due_at')
+            ->orderByDesc('id')
+            ->get();
+
+        return response()->json([
+            'data' => DispositionResource::collection($dispositions),
+        ]);
+    }
+
+    public function show(Disposition $disposition): JsonResponse
+    {
+        Gate::authorize('view', $disposition);
+
+        $disposition->load(['fromUser', 'toUser', 'incomingLetter']);
+
+        return response()->json([
+            'data' => new DispositionResource($disposition),
+        ]);
+    }
+
     public function store(StoreDispositionRequest $request, IncomingLetter $incoming_letter): JsonResponse
     {
         $disposition = new Disposition([
             'instruction' => $request->string('instruction')->toString(),
+            'instruction_note' => $request->input('instruction_note'),
+            'target_unit' => $request->string('target_unit')->toString(),
+            'due_at' => $request->date('due_at'),
         ]);
 
         // Ownership and workflow state are system-managed, never mass-assigned.
@@ -42,15 +76,28 @@ class DispositionController extends Controller
             'from_user_id' => $request->user()->id,
             'to_user_id' => $request->integer('to_user_id'),
             'status' => Disposition::STATUS_PENDING,
+            'forwarded_at' => null,
+            'forwarded_by' => null,
         ])->save();
 
-        if ($incoming_letter->status === IncomingLetter::STATUS_REGISTERED) {
+        if (in_array($incoming_letter->status, [
+            IncomingLetter::STATUS_REGISTERED,
+            IncomingLetter::STATUS_VERIFIED,
+        ], true)) {
             $incoming_letter->forceFill(['status' => IncomingLetter::STATUS_DISPOSED])->save();
         }
 
         $disposition->load(['fromUser', 'toUser']);
 
         ActivityLogger::log('dispositions.create', $disposition, "Disposisi ke {$disposition->toUser->name} dibuat.");
+        NotificationService::sendToRole(
+            Role::KEPALA_TU,
+            'disposition.assigned',
+            'Disposisi menunggu diteruskan',
+            "Disposisi surat {$incoming_letter->registration_number} perlu diteruskan ke {$disposition->target_unit}.",
+            $disposition,
+            $request->user()->id,
+        );
 
         return response()->json([
             'message' => 'Disposisi dibuat.',
@@ -60,13 +107,42 @@ class DispositionController extends Controller
 
     public function update(UpdateDispositionRequest $request, Disposition $disposition): JsonResponse
     {
-        $disposition->update(['instruction' => $request->string('instruction')->toString()]);
+        $disposition->update([
+            'instruction' => $request->string('instruction')->toString(),
+            'instruction_note' => $request->input('instruction_note'),
+            'due_at' => $request->date('due_at'),
+        ]);
         $disposition->load(['fromUser', 'toUser']);
 
         ActivityLogger::log('dispositions.update', $disposition, 'Instruksi disposisi diperbarui.');
 
         return response()->json([
             'message' => 'Disposisi diperbarui.',
+            'data' => new DispositionResource($disposition),
+        ]);
+    }
+
+    public function forward(Request $request, Disposition $disposition): JsonResponse
+    {
+        Gate::authorize('forward', $disposition);
+
+        $disposition->forceFill([
+            'forwarded_by' => $request->user()->id,
+            'forwarded_at' => now(),
+        ])->save();
+        $disposition->load(['fromUser', 'toUser', 'incomingLetter']);
+
+        ActivityLogger::log('dispositions.forward', $disposition, "Disposisi surat {$disposition->incomingLetter->registration_number} diteruskan Kepala TU kepada {$disposition->toUser->name}.");
+        NotificationService::sendToUser(
+            $disposition->toUser,
+            'disposition.assigned',
+            'Disposisi baru',
+            "Anda menerima disposisi untuk surat {$disposition->incomingLetter->registration_number}.",
+            $disposition,
+        );
+
+        return response()->json([
+            'message' => 'Disposisi diteruskan kepada unit terkait.',
             'data' => new DispositionResource($disposition),
         ]);
     }
@@ -97,10 +173,25 @@ class DispositionController extends Controller
             && $letter->status === IncomingLetter::STATUS_DISPOSED) {
             $letter->forceFill(['status' => IncomingLetter::STATUS_IN_PROGRESS])->save();
         }
+        if ($target === Disposition::STATUS_COMPLETED
+            && ! $letter->dispositions()
+                ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+                ->exists()) {
+            $letter->forceFill(['status' => IncomingLetter::STATUS_COMPLETED])->save();
+        }
 
         $disposition->load(['fromUser', 'toUser']);
 
         ActivityLogger::log('dispositions.respond', $disposition, "Disposisi diproses ke status {$target}.");
+        if ($target === Disposition::STATUS_COMPLETED) {
+            NotificationService::sendToUser(
+                $disposition->fromUser,
+                'disposition.completed',
+                'Disposisi selesai',
+                "Disposisi untuk surat {$letter->registration_number} telah selesai diproses.",
+                $disposition,
+            );
+        }
 
         return response()->json([
             'message' => 'Disposisi diproses.',

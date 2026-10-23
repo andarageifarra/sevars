@@ -3,7 +3,6 @@ import AppShell from '@/layouts/AppShell.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const ALL_ROLES = ['admin', 'staf_tu', 'kepala_sekolah']
-const OPERATIONAL = ['admin', 'staf_tu']
 
 const router = createRouter({
   history: createWebHistory(),
@@ -40,14 +39,20 @@ const router = createRouter({
         {
           path: 'dashboard',
           name: 'dashboard',
-          meta: { title: 'Dashboard', subtitle: 'Ringkasan aktivitas SEVARS', roles: ALL_ROLES },
+          meta: { title: 'Dashboard', subtitle: 'Ringkasan aktivitas SEVARS', roles: ['admin', 'staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/DashboardView.vue'),
         },
         {
           path: 'surat-masuk',
           name: 'surat-masuk',
-          meta: { title: 'Surat Masuk', subtitle: 'Pencatatan, disposisi, dan arsip', roles: OPERATIONAL },
+          meta: { title: 'Surat Masuk', subtitle: 'Pencatatan, verifikasi, disposisi, dan arsip', roles: ['staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/letters/IncomingList.vue'),
+        },
+        {
+          path: 'perlu-tindakan',
+          name: 'perlu-tindakan',
+          meta: { title: 'Perlu Tindakan', subtitle: 'Surat yang membutuhkan keputusan Kepala Sekolah', roles: ['kepala_sekolah'] },
+          component: () => import('@/views/ActionRequiredView.vue'),
         },
         {
           path: 'surat-masuk/baru',
@@ -58,7 +63,7 @@ const router = createRouter({
         {
           path: 'surat-masuk/:id',
           name: 'surat-masuk-detail',
-          meta: { title: 'Detail Surat Masuk', subtitle: 'Informasi surat dan disposisi', roles: ALL_ROLES },
+          meta: { title: 'Detail Surat Masuk', subtitle: 'Informasi surat dan disposisi', roles: ['staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/letters/IncomingDetail.vue'),
         },
         {
@@ -70,7 +75,7 @@ const router = createRouter({
         {
           path: 'surat-keluar',
           name: 'surat-keluar',
-          meta: { title: 'Surat Keluar', subtitle: 'Draf, review, persetujuan, dan penandatanganan', roles: ALL_ROLES },
+          meta: { title: 'Surat Keluar', subtitle: 'Draf, review, persetujuan, dan penandatanganan', roles: ['staf_tu', 'kepala_sekolah'] },
           component: () => import('@/views/outgoing/OutgoingList.vue'),
         },
         {
@@ -82,7 +87,7 @@ const router = createRouter({
         {
           path: 'surat-keluar/:id',
           name: 'surat-keluar-detail',
-          meta: { title: 'Telaah Surat Keluar', subtitle: 'Naskah, alur, dan aksi', roles: ALL_ROLES },
+          meta: { title: 'Telaah Surat Keluar', subtitle: 'Naskah, alur, dan aksi', roles: ['staf_tu', 'kepala_sekolah'] },
           component: () => import('@/views/outgoing/OutgoingDetail.vue'),
         },
         {
@@ -94,7 +99,7 @@ const router = createRouter({
         {
           path: 'template-surat',
           name: 'template-surat',
-          meta: { title: 'Template Surat', subtitle: 'Kelola pola surat resmi sekolah', roles: OPERATIONAL },
+          meta: { title: 'Template Surat', subtitle: 'Kelola pola surat resmi sekolah', roles: ['staf_tu'] },
           component: () => import('@/views/outgoing/TemplateList.vue'),
         },
         {
@@ -112,7 +117,7 @@ const router = createRouter({
         {
           path: 'laporan',
           name: 'laporan',
-          meta: { title: 'Laporan', subtitle: 'Rekapitulasi berbasis data aktual', roles: ALL_ROLES },
+          meta: { title: 'Laporan', subtitle: 'Rekapitulasi berbasis data aktual', roles: ['admin', 'staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/ReportsView.vue'),
         },
         {
@@ -136,7 +141,7 @@ const router = createRouter({
         {
           path: 'profil',
           name: 'profil',
-          meta: { title: 'Profil', subtitle: 'Akun dan pengaturan pribadi', roles: ALL_ROLES },
+          meta: { title: 'Profil', subtitle: 'Akun dan pengaturan pribadi', roles: ['admin', 'staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/ProfileView.vue'),
         },
         {

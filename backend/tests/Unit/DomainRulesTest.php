@@ -4,7 +4,7 @@ namespace Tests\Unit;
 
 use App\Models\Archive;
 use App\Models\Disposition;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class DomainRulesTest extends TestCase
 {

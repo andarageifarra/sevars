@@ -35,6 +35,14 @@ const status = ref('')
 const editor = ref({ open: false, id: null, form: blankForm(), errors: {}, saving: false })
 const confirmDelete = ref({ open: false, target: null, loading: false })
 
+const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '')
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada template yang sesuai' : 'Belum ada template'))
+const emptyDescription = computed(() => (
+  isFiltering.value
+    ? 'Tidak ada hasil — ubah filter.'
+    : 'Pola surat yang dibuat tercatat di sini.'
+))
+
 const columns = [
   { key: 'name', label: 'Nama Template' },
   { key: 'category', label: 'Kategori' },
@@ -137,37 +145,35 @@ onMounted(() => fetchTemplates(1))
 </script>
 
 <template>
-  <div>
+  <div class="sev-page">
     <PageHeader
       title="Template Surat"
-      description="Pola surat resmi. Isi surat yang sudah dibuat adalah snapshot dan tidak ikut berubah."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Template Surat' }]"
     >
       <template v-if="canManage" #actions>
         <AppButton variant="primary" @click="openCreate">Buat Template</AppButton>
       </template>
     </PageHeader>
 
-    <div class="sev-toolbar">
+    <div class="sev-toolbar" role="search">
       <SearchInput v-model="search" placeholder="Cari nama atau kategori…" @search="fetchTemplates(1)" @clear="fetchTemplates(1)" />
       <AppSelect
         v-model="status"
         label="Filter status"
         hide-label
+        placeholder="Semua status"
         :options="[
-          { value: '', label: 'Semua status' },
           { value: 'active', label: 'Aktif' },
           { value: 'inactive', label: 'Nonaktif' },
         ]"
       />
     </div>
 
-    <div v-if="loading" class="sev-card sev-loading" aria-label="Memuat template">
+    <div v-if="loading" class="sev-loading" aria-label="Memuat template">
       <AppSkeleton height="1rem" />
       <AppSkeleton height="1rem" width="80%" />
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat data" :description="loadError">
         <template #action><AppButton variant="primary" @click="fetchTemplates(meta.current_page)">Coba lagi</AppButton></template>
       </EmptyState>
@@ -177,9 +183,13 @@ onMounted(() => fetchTemplates(1))
       <DataTable
         :columns="columns"
         :rows="rows"
-        empty-title="Belum ada template"
-        empty-description="Buat pola surat resmi agar draf dapat dibuat konsisten."
+        :caption="`${meta.total} template`"
+        :empty-title="emptyTitle"
+        :empty-description="emptyDescription"
       >
+        <template #cell-name="{ row }">
+          <span class="sev-idx-subject"><strong>{{ row.name }}</strong></span>
+        </template>
         <template #cell-category="{ row }">{{ row.category || '—' }}</template>
         <template #cell-type="{ row }">{{ row.type }}</template>
         <template #cell-status="{ row }">
@@ -229,6 +239,7 @@ onMounted(() => fetchTemplates(1))
     <BaseModal :open="editor.open" :title="editor.id ? 'Ubah Template' : 'Buat Template'" size="lg" @close="editor.open = false">
       <div class="sev-editor">
         <div class="sev-editor__form">
+          <p class="sev-caption">Perubahan template tidak memengaruhi surat yang sudah terbit.</p>
           <TextInput v-model="editor.form.name" label="Nama template" required :error="fieldError('name')" />
           <div class="sev-editor__grid">
             <TextInput v-model="editor.form.category" label="Kategori" placeholder="mis. Kepegawaian" :error="fieldError('category')" />
@@ -286,30 +297,34 @@ onMounted(() => fetchTemplates(1))
 </template>
 
 <style scoped>
-.sev-toolbar { display: grid; grid-template-columns: 1fr 12rem; gap: var(--space-sm); margin-bottom: var(--space-md); }
 .sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-table-wrap :deep(.sev-table) { min-width: 36rem; }
+.sev-idx-subject { display: flex; flex-direction: column; min-width: 0; }
+.sev-idx-subject strong { font-size: var(--text-sm); font-weight: var(--font-bold); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .sev-row-actions { display: inline-flex; gap: 0.125rem; }
-.sev-pagination-wrap { margin-top: var(--space-md); }
-.sev-editor { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-lg); }
-.sev-editor__form { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
+.sev-pagination-wrap { margin-top: var(--space-sm); }
+.sev-editor { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
+.sev-editor__form { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
 .sev-editor__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 .sev-editor__preview { min-width: 0; }
 .sev-preview-paper {
   margin: var(--space-sm) 0 0;
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  background: #fff;
+  border: 1px solid var(--doc-frame);
+  border-top: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
   padding: var(--space-md);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
+  line-height: var(--leading-normal);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 24rem;
+  max-height: 15rem;
   overflow-y: auto;
+  box-shadow: var(--shadow-doc);
 }
 @media (max-width: 768px) {
   .sev-editor { grid-template-columns: 1fr; }
   .sev-editor__grid { grid-template-columns: 1fr; }
-  .sev-toolbar { grid-template-columns: 1fr; }
 }
 </style>

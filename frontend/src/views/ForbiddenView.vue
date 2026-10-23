@@ -11,7 +11,7 @@ import PageHeader from '@/components/PageHeader.vue'
       description="Peran Anda tidak diizinkan membuka halaman ini."
       :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: '403' }]"
     />
-    <div class="sev-card">
+    <div>
       <EmptyState
         title="403 — Akses ditolak"
         description="Anda tidak memiliki kewenangan untuk halaman ini. Kembali ke dasbor untuk melanjutkan."

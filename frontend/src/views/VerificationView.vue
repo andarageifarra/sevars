@@ -1,11 +1,12 @@
 <script setup>
-import { AlertTriangle, BadgeCheck, QrCode, ShieldCheck, XCircle } from 'lucide-vue-next'
+import { AlertTriangle, BadgeCheck, XCircle } from 'lucide-vue-next'
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { verifyCode } from '@/api/verify'
 import AppButton from '@/components/AppButton.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
+import BrandMark from '@/components/BrandMark.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
 const route = useRoute()
@@ -45,13 +46,7 @@ function formatDateTime(iso) {
 <template>
   <div class="sev-verify">
     <main class="sev-verify__card sev-card" aria-label="Verifikasi dokumen">
-      <div class="sev-verify__brand">
-        <QrCode aria-hidden="true" />
-        <div>
-          <strong>SEVARS</strong>
-          <small>Verifikasi Dokumen · SMKN 11 Bandung</small>
-        </div>
-      </div>
+      <BrandMark variant="lockup" size="sm" to="/" />
 
       <hr class="sev-divider" />
 
@@ -63,44 +58,50 @@ function formatDateTime(iso) {
 
       <div v-else-if="state === 'valid'" class="sev-result" role="status">
         <BadgeCheck class="sev-result__icon sev-result__icon--success" aria-hidden="true" />
-        <h1 class="sev-page-title">Dokumen terverifikasi</h1>
-        <p class="sev-body">{{ message }}</p>
+        <h1 class="sev-page-title">{{ payload.letter.status === 'signed' ? 'TTE surat tercatat' : 'Surat resmi terverifikasi' }}</h1>
+        <p class="sev-body">
+          {{ payload.letter.status === 'signed' ? 'TTE Kepala Sekolah tercatat. Nomor surat resmi menunggu penerbitan.' : message }}
+        </p>
         <dl class="sev-verify__meta">
-          <div><dt>Perihal</dt><dd>{{ payload.letter.subject }}</dd></div>
-          <div><dt>Nomor Surat</dt><dd>{{ payload.letter.letter_number }}</dd></div>
-          <div><dt>No. Registrasi</dt><dd>{{ payload.letter.registration_number }}</dd></div>
-          <div><dt>Ditandatangani</dt><dd>{{ formatDateTime(payload.letter.signed_at) }}</dd></div>
+          <div>
+            <dt class="sev-meta-label">Perihal</dt>
+            <dd class="sev-meta-value">{{ payload.letter.subject }}</dd>
+          </div>
+          <div class="sev-verify__meta-pair">
+            <div>
+              <dt class="sev-meta-label">Nomor Surat</dt>
+              <dd class="sev-doc-number">{{ payload.letter.letter_number || 'Belum diterbitkan' }}</dd>
+            </div>
+            <div>
+              <dt class="sev-meta-label">No. Registrasi</dt>
+              <dd class="sev-doc-number">{{ payload.letter.registration_number }}</dd>
+            </div>
+          </div>
+          <div>
+            <dt class="sev-meta-label">Ditandatangani</dt>
+            <dd class="sev-meta-value">
+              {{ payload.letter.signer ? `${payload.letter.signer} · ` : '' }}{{ formatDateTime(payload.letter.signed_at) }}
+            </dd>
+          </div>
         </dl>
-        <h2 class="sev-card-title">Internal Signature (Demo)</h2>
-        <ol class="sev-verify__signers">
-          <li v-for="(sig, i) in payload.signatures" :key="i">
-            <ShieldCheck aria-hidden="true" />
-            <span>
-              <strong>{{ sig.signer }}</strong>
-              <small>Urutan {{ sig.order }} · {{ sig.mode === 'sequential' ? 'Berurutan' : 'Paralel' }} · {{ formatDateTime(sig.signed_at) }}</small>
-            </span>
-          </li>
-        </ol>
-        <p class="sev-caption">Dokumen ini ditandatangani secara internal dalam lingkup demo SEVARS.</p>
       </div>
 
       <div v-else-if="state === 'inactive'" class="sev-result" role="status">
         <AlertTriangle class="sev-result__icon sev-result__icon--warning" aria-hidden="true" />
         <h1 class="sev-page-title">Belum dapat diverifikasi</h1>
         <p class="sev-body">{{ message }}</p>
-        <StatusBadge tone="warning">Menunggu penyelesaian tanda tangan</StatusBadge>
+        <StatusBadge tone="warning">Menunggu surat diterbitkan</StatusBadge>
       </div>
 
       <div v-else class="sev-result" role="alert">
         <XCircle class="sev-result__icon sev-result__icon--danger" aria-hidden="true" />
         <h1 class="sev-page-title">Kode tidak ditemukan</h1>
         <p class="sev-body">{{ message }}</p>
-        <StatusBadge tone="danger">Tidak valid</StatusBadge>
         <AppButton variant="secondary" @click="verify">Coba lagi</AppButton>
       </div>
 
       <hr class="sev-divider" />
-      <AppButton variant="secondary" to="/" block>Kembali ke beranda SEVARS</AppButton>
+      <AppButton variant="secondary" to="/" block>Kembali ke beranda</AppButton>
     </main>
   </div>
 </template>
@@ -110,37 +111,56 @@ function formatDateTime(iso) {
   min-height: 100svh;
   display: flex; align-items: center; justify-content: center;
   padding: var(--space-xl) var(--space-md);
-  background: var(--background);
+  background:
+    linear-gradient(var(--ledger-line) 1px, transparent 1px) 0 0 / 100% 2.25rem,
+    var(--background);
+  border-top: 4px solid var(--ink);
 }
-.sev-verify__card { width: 100%; max-width: 36rem; padding: var(--space-2xl) var(--space-xl); }
-.sev-verify__brand { display: flex; align-items: center; gap: var(--space-sm); }
-.sev-verify__brand svg { width: 2rem; height: 2rem; color: var(--primary); }
-.sev-verify__brand div { display: flex; flex-direction: column; }
-.sev-verify__brand strong { letter-spacing: 0.06em; }
-.sev-verify__brand small { font-size: var(--text-xs); color: var(--text-muted); }
-.sev-result { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-sm); }
-.sev-result__icon { width: 3rem; height: 3rem; }
+.sev-verify__card {
+  width: 100%; max-width: 38rem;
+  padding: var(--space-2xl) var(--space-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
+  box-shadow: var(--shadow-doc);
+}
+.sev-verify__card > .sev-brandmark { margin-bottom: var(--space-md); }
+.sev-result { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-xs); }
+.sev-result__icon { width: 2.5rem; height: 2.5rem; }
 .sev-result__icon--success { color: var(--success); }
 .sev-result__icon--warning { color: var(--warning); }
 .sev-result__icon--danger { color: var(--danger); }
-.sev-verify__meta { margin: var(--space-md) 0 0; width: 100%; display: flex; flex-direction: column; text-align: left; }
+.sev-verify__meta { margin: var(--space-sm) 0 0; width: 100%; display: flex; flex-direction: column; text-align: left; }
 .sev-verify__meta > div {
-  display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-md);
-  padding: var(--space-sm) 0; border-bottom: 1px solid var(--divider);
-  font-size: var(--text-sm);
+  padding: 0.375rem 0; border-bottom: 1px solid var(--divider);
 }
-.sev-verify__meta dt { color: var(--text-muted); }
-.sev-verify__meta dd { margin: 0; font-weight: var(--font-medium); overflow-wrap: anywhere; }
-.sev-verify__signers { list-style: none; margin: var(--space-sm) 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--space-sm); text-align: left; }
+.sev-verify__meta-pair {
+  display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md);
+}
+.sev-verify__meta-pair > div { border-bottom: 0; }
+.sev-verify__meta > div:last-child { border-bottom: 0; }
+.sev-verify__meta .sev-meta-label { margin-bottom: 0.125rem; }
+.sev-verify__signers-title { margin-top: var(--space-sm); }
+.sev-verify__internal { width: 100%; }
+.sev-verify__signers { list-style: none; margin: var(--space-xs) 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--space-xs); text-align: left; }
 .sev-verify__signers li {
   display: flex; gap: var(--space-sm); align-items: flex-start;
   border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: var(--space-sm) var(--space-md);
+  padding: var(--space-xs) var(--space-sm);
 }
-.sev-verify__signers svg { width: 1.25rem; height: 1.25rem; color: var(--success); flex-shrink: 0; margin-top: 0.125rem; }
-.sev-verify__signers span { display: flex; flex-direction: column; min-width: 0; }
-.sev-verify__signers small { color: var(--text-muted); font-size: var(--text-xs); }
+.sev-verify__order {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.375rem; height: 1.375rem; flex-shrink: 0;
+  border-radius: 50%; background: var(--success-soft);
+  border: 1px solid var(--success-border); color: var(--success);
+  font-size: var(--text-xs); font-weight: var(--font-bold);
+}
+.sev-verify__signer { display: flex; flex-direction: column; min-width: 0; }
+.sev-verify__signer strong { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sev-verify__signer small { color: var(--text-muted); font-size: var(--text-xs); }
 @media (max-width: 480px) {
-  .sev-verify__meta > div { grid-template-columns: 1fr; gap: 0; }
+  .sev-verify__card { padding: var(--space-xl) var(--space-md); }
+  .sev-verify { padding: var(--space-md) var(--space-sm); }
 }
 </style>

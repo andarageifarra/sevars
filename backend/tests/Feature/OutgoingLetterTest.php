@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ClassificationCode;
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
 use App\Models\Role;
@@ -51,6 +52,11 @@ class OutgoingLetterTest extends TestCase
         ]);
     }
 
+    private function classificationCode(): ClassificationCode
+    {
+        return ClassificationCode::factory()->create();
+    }
+
     public function test_guest_cannot_access_letters(): void
     {
         $this->getJson('/api/v1/outgoing-letters')->assertUnauthorized();
@@ -63,6 +69,7 @@ class OutgoingLetterTest extends TestCase
 
         $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-001',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Surat bebas',
             'content' => 'Isi surat bebas.',
         ])->assertCreated()
@@ -70,9 +77,31 @@ class OutgoingLetterTest extends TestCase
             ->assertJsonPath('data.content', 'Isi surat bebas.');
 
         $this->assertDatabaseHas('outgoing_letters', [
-            'registration_number' => 'OUT-001',
+            'registration_number' => 'OUT-'.now()->format('Y').'-0001',
             'created_by' => $this->staf->id,
         ]);
+    }
+
+    public function test_draft_preserves_introductory_and_closing_text_sections(): void
+    {
+        Sanctum::actingAs($this->staf);
+
+        $created = $this->postJson('/api/v1/outgoing-letters', [
+            'classification_code_id' => $this->classificationCode()->id,
+            'subject' => 'Undangan',
+            'content' => 'Rincian acara.',
+            'introductory_text' => 'Sehubungan dengan kegiatan sekolah.',
+            'closing_text' => 'Demikian surat ini disampaikan.',
+        ])->assertCreated()
+            ->assertJsonPath('data.introductory_text', 'Sehubungan dengan kegiatan sekolah.')
+            ->assertJsonPath('data.closing_text', 'Demikian surat ini disampaikan.');
+
+        $id = $created->json('data.id');
+        $this->patchJson("/api/v1/outgoing-letters/{$id}", [
+            'introductory_text' => 'Untuk menindaklanjuti kegiatan.',
+        ])->assertOk()
+            ->assertJsonPath('data.introductory_text', 'Untuk menindaklanjuti kegiatan.')
+            ->assertJsonPath('data.closing_text', 'Demikian surat ini disampaikan.');
     }
 
     public function test_staf_creates_from_template_with_snapshot(): void
@@ -82,6 +111,7 @@ class OutgoingLetterTest extends TestCase
 
         $response = $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-002',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Surat tugas',
             'template_id' => $template->id,
             'placeholder_values' => ['nama' => 'Budi', 'tanggal' => '12 Januari 2026'],
@@ -99,6 +129,7 @@ class OutgoingLetterTest extends TestCase
 
         $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-003',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'X',
             'template_id' => $template->id,
             'placeholder_values' => ['hacker' => 'y'],
@@ -115,6 +146,7 @@ class OutgoingLetterTest extends TestCase
 
         $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-004',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'X',
             'template_id' => $template->id,
         ])->assertUnprocessable()->assertJsonValidationErrors('template_id');
@@ -127,12 +159,13 @@ class OutgoingLetterTest extends TestCase
 
         $letter = $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-005',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Snapshot',
             'template_id' => $template->id,
             'placeholder_values' => ['nama' => 'Budi'],
         ])->assertCreated();
 
-        Sanctum::actingAs($this->admin);
+        Sanctum::actingAs($this->staf);
         $this->patchJson("/api/v1/letter-templates/{$template->id}", [
             'body' => 'Isi template yang sama sekali baru.',
         ])->assertOk();
@@ -163,6 +196,7 @@ class OutgoingLetterTest extends TestCase
         Sanctum::actingAs($this->staf);
         $created = $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-006',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Alur',
             'content' => 'Isi.',
         ])->assertCreated();
@@ -199,12 +233,13 @@ class OutgoingLetterTest extends TestCase
         Sanctum::actingAs($this->staf);
         $id = $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-007',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Ditolak',
             'content' => 'Isi.',
         ])->json('data.id');
         $this->postJson("/api/v1/outgoing-letters/{$id}/submit")->assertOk();
 
-        Sanctum::actingAs($this->admin);
+        Sanctum::actingAs($this->staf2);
         $this->postJson("/api/v1/outgoing-letters/{$id}/review", ['decision' => 'reject'])
             ->assertUnprocessable()->assertJsonValidationErrors('note');
 
@@ -225,6 +260,7 @@ class OutgoingLetterTest extends TestCase
         Sanctum::actingAs($this->staf);
         $draftId = $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-008',
+            'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Draf',
             'content' => 'Isi.',
         ])->json('data.id');
@@ -254,6 +290,7 @@ class OutgoingLetterTest extends TestCase
         $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-009',
             'subject' => 'Tanpa isi dan tanpa template',
+            'classification_code_id' => $this->classificationCode()->id,
         ])->assertUnprocessable()->assertJsonValidationErrors('content');
 
         OutgoingLetter::factory()->create([
@@ -264,6 +301,7 @@ class OutgoingLetterTest extends TestCase
             'registration_number' => 'OUT-DUPE',
             'subject' => 'X',
             'content' => 'Y',
-        ])->assertUnprocessable()->assertJsonValidationErrors('registration_number');
+            'classification_code_id' => $this->classificationCode()->id,
+        ])->assertCreated()->assertJsonPath('data.registration_number', 'OUT-'.now()->format('Y').'-0001');
     }
 }

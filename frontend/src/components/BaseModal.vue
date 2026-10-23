@@ -50,7 +50,10 @@ onBeforeUnmount(() => {
         :aria-label="title || 'Dialog'"
       >
         <div class="sev-modal__header">
-          <h2 class="sev-card-title"><slot name="title">{{ title }}</slot></h2>
+          <div class="sev-modal__head-text">
+            <p class="sev-modal__kicker">SEVARS · Dokumen</p>
+            <h2 class="sev-modal__title"><slot name="title">{{ title }}</slot></h2>
+          </div>
           <button type="button" class="sev-modal__close" aria-label="Tutup dialog" @click="$emit('close')">
             <X aria-hidden="true" />
           </button>
@@ -69,13 +72,15 @@ onBeforeUnmount(() => {
 <style scoped>
 .sev-modal-backdrop {
   position: fixed; inset: 0; z-index: 60;
-  background: rgb(15 23 42 / 0.5);
+  background: rgb(7 15 29 / 0.62);
   display: flex; align-items: center; justify-content: center;
   padding: var(--space-md);
 }
 .sev-modal {
   background: var(--surface);
-  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
   box-shadow: var(--shadow-lg);
   width: 100%;
   max-height: calc(100svh - 2rem);
@@ -83,33 +88,48 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .sev-modal--sm { max-width: 26rem; }
-.sev-modal--md { max-width: 36rem; }
-.sev-modal--lg { max-width: 52rem; }
+.sev-modal--md { max-width: 38rem; }
+.sev-modal--lg { max-width: 54rem; }
 .sev-modal__header {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: var(--space-md);
-  padding: var(--space-lg);
-  border-bottom: 1px solid var(--divider);
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 2px solid var(--ink);
+  background: var(--paper-muted);
+}
+.sev-modal__kicker {
+  margin: 0;
+  font-size: 0.625rem; font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  color: var(--accent-strong);
+}
+.sev-modal__title {
+  margin: 0;
+  font-size: var(--text-base); font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text-primary);
 }
 .sev-modal__close {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 2.25rem; height: 2.25rem; flex-shrink: 0;
-  border: 0; border-radius: var(--radius-md);
-  background: transparent; color: var(--text-secondary); cursor: pointer;
+  width: 2rem; height: 2rem; flex-shrink: 0;
+  border: 1px solid var(--border); border-radius: var(--radius-doc);
+  background: var(--surface); color: var(--text-secondary); cursor: pointer;
 }
-.sev-modal__close:hover { background: var(--surface-muted); color: var(--text-primary); }
-.sev-modal__close svg { width: 1.125rem; height: 1.125rem; }
-.sev-modal__body { padding: var(--space-lg); overflow-y: auto; }
+.sev-modal__close:hover { border-color: var(--ink); color: var(--ink); }
+.sev-modal__close svg { width: 1rem; height: 1rem; }
+.sev-modal__body { padding: var(--space-md); overflow-y: auto; }
 .sev-modal__footer {
-  display: flex; justify-content: flex-end; gap: var(--space-sm); flex-wrap: wrap;
-  padding: var(--space-md) var(--space-lg);
+  display: flex; justify-content: flex-end; gap: 0.375rem; flex-wrap: wrap;
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--divider);
   background: var(--surface-muted);
 }
 
 @media (max-width: 480px) {
   .sev-modal-backdrop { padding: 0; align-items: stretch; }
-  .sev-modal--md, .sev-modal--lg { border-radius: 0; max-height: 100svh; }
-  .sev-modal__footer > * { flex: 1 1 100%; }
+  .sev-modal { min-height: 100svh; max-height: 100svh; padding-bottom: env(safe-area-inset-bottom); }
+  .sev-modal--md, .sev-modal--lg { border-radius: 0; }
+  .sev-modal__footer { justify-content: stretch; }
+  .sev-modal__footer > * { flex: 1 1 0; min-width: 0; }
 }
 </style>

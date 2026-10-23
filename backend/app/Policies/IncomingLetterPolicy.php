@@ -8,25 +8,31 @@ use App\Models\User;
 class IncomingLetterPolicy
 {
     /**
-     * Admin and Staf TU list everything; Kepala Sekolah lists letters
-     * that carry a disposition addressed to them (scoped in controller).
+     * Admin, TU roles, and Kepala Sekolah may access the registry; the
+     * controller applies the principal's per-letter visibility scope.
      */
     public function viewAny(User $user): bool
     {
-        return $user->hasRole('admin', 'staf_tu', 'kepala_sekolah');
+        return $user->hasRole('admin', 'staf_tu', 'kepala_tu', 'kepala_sekolah');
     }
 
     /**
-     * Admin/Staf TU view any letter; Kepala Sekolah only letters with
-     * a disposition addressed to them.
+     * Kepala Sekolah can inspect letters awaiting their disposition or
+     * letters they have already acted on.
      */
     public function view(User $user, IncomingLetter $letter): bool
     {
-        if ($user->hasRole('admin', 'staf_tu')) {
+        if ($user->hasRole('admin', 'staf_tu', 'kepala_tu')) {
             return true;
         }
 
-        return $letter->dispositions()->where('to_user_id', $user->id)->exists();
+        return $user->hasRole('kepala_sekolah')
+            && ($letter->status === IncomingLetter::STATUS_VERIFIED
+                || $letter->dispositions()
+                    ->where(fn ($query) => $query
+                        ->where('to_user_id', $user->id)
+                        ->orWhere('from_user_id', $user->id))
+                    ->exists());
     }
 
     /**
@@ -66,7 +72,14 @@ class IncomingLetterPolicy
             && in_array($letter->status, [
                 IncomingLetter::STATUS_DISPOSED,
                 IncomingLetter::STATUS_IN_PROGRESS,
+                IncomingLetter::STATUS_COMPLETED,
             ], true);
+    }
+
+    public function verify(User $user, IncomingLetter $letter): bool
+    {
+        return $user->hasRole('kepala_tu')
+            && $letter->status === IncomingLetter::STATUS_REGISTERED;
     }
 
     /**

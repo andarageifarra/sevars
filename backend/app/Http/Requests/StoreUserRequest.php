@@ -28,6 +28,7 @@ class StoreUserRequest extends FormRequest
             'nip' => ['nullable', 'string', 'max:32', 'unique:users,nip'],
             'position' => ['nullable', 'string', 'max:128'],
             'phone' => ['nullable', 'string', 'max:32'],
+            'signature_image' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
             'status' => ['sometimes', 'string', Rule::in([User::STATUS_ACTIVE, User::STATUS_PENDING])],
         ];
     }

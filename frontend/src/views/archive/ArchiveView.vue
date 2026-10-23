@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import {
@@ -41,7 +41,7 @@ const toast = useToastStore()
 const router = useRouter()
 
 const canManageMasters = computed(() => auth.hasRole('admin', 'staf_tu'))
-const tab = ref('arsip')
+const tab = ref('surat')
 
 /* ---------------- Arsip ---------------- */
 const archives = ref([])
@@ -49,19 +49,30 @@ const archMeta = ref({ current_page: 1, last_page: 1, per_page: 15, total: 0, fr
 const archLoading = ref(true)
 const archError = ref('')
 const archSearch = ref('')
+const archYear = ref('')
 const archPhase = ref('')
 const archType = ref('')
 const archCategory = ref('')
 const archClassification = ref('')
+let yearFilterTimer
 
 const archColumns = [
-  { key: 'registration_number', label: 'No. Registrasi' },
+  { key: 'registration_number', label: 'Nomor' },
   { key: 'subject', label: 'Perihal' },
-  { key: 'type', label: 'Jenis' },
-  { key: 'category', label: 'Kategori' },
   { key: 'expires_at', label: 'Kedaluwarsa' },
   { key: 'phase', label: 'Fase', align: 'center' },
 ]
+
+const isArchFiltering = computed(() =>
+  archSearch.value.trim() !== '' || archYear.value !== '' || archPhase.value !== '' || archType.value !== ''
+  || archCategory.value !== '' || archClassification.value !== '',
+)
+const archEmptyTitle = computed(() => (isArchFiltering.value ? 'Tidak ada arsip yang sesuai' : 'Belum ada arsip'))
+const archEmptyDescription = computed(() => (
+  isArchFiltering.value
+    ? 'Tidak ada hasil — ubah filter.'
+    : 'Surat yang diarsipkan tercatat di sini sesuai fase retensinya.'
+))
 
 async function fetchArchives(page = 1) {
   archLoading.value = true
@@ -69,6 +80,7 @@ async function fetchArchives(page = 1) {
   try {
     const params = { page, per_page: 15 }
     if (archSearch.value.trim()) params.search = archSearch.value.trim()
+    if (archYear.value) params.year = archYear.value
     if (archPhase.value) params.phase = archPhase.value
     if (archType.value) params.type = archType.value
     if (archCategory.value) params.category_id = archCategory.value
@@ -84,10 +96,49 @@ async function fetchArchives(page = 1) {
 }
 
 watch([archPhase, archType, archCategory, archClassification], () => fetchArchives(1))
+watch(archYear, () => {
+  clearTimeout(yearFilterTimer)
+  yearFilterTimer = setTimeout(() => fetchArchives(1), 350)
+})
+onBeforeUnmount(() => clearTimeout(yearFilterTimer))
 
 /* ---------------- Shared master helpers ---------------- */
 const categories = ref([])
 const classifications = ref([])
+const categoryOptions = computed(() => {
+  const options = []
+  const visited = new Set()
+  const appendChildren = (parentId, depth) => {
+    for (const category of categories.value.filter((item) => (item.parent_id ?? null) === parentId)) {
+      if (visited.has(category.id)) continue
+      visited.add(category.id)
+      options.push({
+        value: String(category.id),
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${category.name}`,
+      })
+      appendChildren(category.id, depth + 1)
+    }
+  }
+  appendChildren(null, 0)
+  return options
+})
+const classificationOptions = computed(() => {
+  const options = []
+  const visited = new Set()
+  const appendChildren = (parentId, depth) => {
+    for (const code of classifications.value.filter((item) => (item.parent_id ?? null) === parentId)) {
+      if (visited.has(code.id)) continue
+      visited.add(code.id)
+      options.push({
+        value: String(code.id),
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}`,
+      })
+      appendChildren(code.id, depth + 1)
+    }
+  }
+  appendChildren(null, 0)
+  return options
+})
 
 async function fetchMasterOptions() {
   try {
@@ -112,7 +163,7 @@ const catRows = ref([])
 const catLoading = ref(false)
 const catError = ref('')
 const catSearch = ref('')
-const catEditor = ref({ open: false, id: null, form: { name: '', code: '', description: '' }, errors: {}, saving: false })
+const catEditor = ref({ open: false, id: null, form: { parent_id: '', name: '', code: '', description: '' }, errors: {}, saving: false })
 const catDelete = ref({ open: false, target: null, loading: false })
 
 async function fetchCategories() {
@@ -135,10 +186,16 @@ async function saveCategory() {
   catEditor.value.errors = {}
   try {
     if (catEditor.value.id) {
-      await updateCategory(catEditor.value.id, catEditor.value.form)
+      await updateCategory(catEditor.value.id, {
+        ...catEditor.value.form,
+        parent_id: catEditor.value.form.parent_id || null,
+      })
       toast.success('Kategori diperbarui.')
     } else {
-      await createCategory(catEditor.value.form)
+      await createCategory({
+        ...catEditor.value.form,
+        parent_id: catEditor.value.form.parent_id || null,
+      })
       toast.success('Kategori dibuat.')
     }
     catEditor.value.open = false
@@ -174,7 +231,7 @@ const codeRows = ref([])
 const codeLoading = ref(false)
 const codeError = ref('')
 const codeSearch = ref('')
-const codeEditor = ref({ open: false, id: null, form: { code: '', title: '', description: '' }, errors: {}, saving: false })
+const codeEditor = ref({ open: false, id: null, form: { parent_id: '', code: '', title: '', description: '' }, errors: {}, saving: false })
 const codeDelete = ref({ open: false, target: null, loading: false })
 
 async function fetchClassifications() {
@@ -197,10 +254,16 @@ async function saveClassification() {
   codeEditor.value.errors = {}
   try {
     if (codeEditor.value.id) {
-      await updateClassification(codeEditor.value.id, codeEditor.value.form)
+      await updateClassification(codeEditor.value.id, {
+        ...codeEditor.value.form,
+        parent_id: codeEditor.value.form.parent_id || null,
+      })
       toast.success('Kode klasifikasi diperbarui.')
     } else {
-      await createClassification(codeEditor.value.form)
+      await createClassification({
+        ...codeEditor.value.form,
+        parent_id: codeEditor.value.form.parent_id || null,
+      })
       toast.success('Kode klasifikasi dibuat.')
     }
     codeEditor.value.open = false
@@ -313,18 +376,19 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <PageHeader
-      title="Arsip"
-      description="Arsip aktif, inaktif, dan kedaluwarsa beserta data pendukung klasifikasi dan retensi."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Arsip' }]"
-    />
+  <div class="sev-page">
+    <div class="sev-archive__intro">
+      <div>
+        <h1 class="sev-page-title">Arsip surat</h1>
+        <p class="sev-caption">Telusuri surat dan kelola klasifikasi serta retensi.</p>
+      </div>
+    </div>
 
     <AppTabs
       v-model="tab"
       label="Bagian arsip"
       :tabs="[
-        { value: 'arsip', label: 'Arsip' },
+        { value: 'surat', label: 'Surat' },
         ...(canManageMasters
           ? [
             { value: 'kategori', label: 'Kategori' },
@@ -336,26 +400,27 @@ onMounted(() => {
     />
 
     <!-- ============ ARSIP ============ -->
-    <div v-if="tab === 'arsip'" class="sev-tabpanel">
-      <AppTabs
-        v-model="archPhase"
-        label="Filter fase arsip"
-        :tabs="[
-          { value: '', label: 'Semua' },
-          { value: 'active', label: 'Aktif' },
-          { value: 'inactive', label: 'Inaktif' },
-          { value: 'expired', label: 'Kedaluwarsa' },
-        ]"
-      />
-
-      <div class="sev-toolbar">
+    <div v-if="tab === 'surat'" class="sev-tabpanel">
+      <div class="sev-toolbar sev-toolbar--archive">
         <SearchInput v-model="archSearch" placeholder="Cari nomor, perihal, pengirim…" @search="fetchArchives(1)" @clear="fetchArchives(1)" />
+        <TextInput v-model="archYear" label="Tahun penomoran" type="number" min="1900" placeholder="Semua tahun" />
+        <AppSelect
+          v-model="archPhase"
+          label="Filter fase"
+          hide-label
+          placeholder="Semua fase"
+          :options="[
+            { value: 'active', label: 'Aktif' },
+            { value: 'inactive', label: 'Inaktif' },
+            { value: 'expired', label: 'Kedaluwarsa' },
+          ]"
+        />
         <AppSelect
           v-model="archType"
           label="Filter jenis"
           hide-label
+          placeholder="Semua jenis"
           :options="[
-            { value: '', label: 'Semua jenis' },
             { value: 'incoming', label: 'Surat Masuk' },
             { value: 'outgoing', label: 'Surat Keluar' },
           ]"
@@ -364,22 +429,24 @@ onMounted(() => {
           v-model="archCategory"
           label="Filter kategori"
           hide-label
-          :options="[{ value: '', label: 'Semua kategori' }, ...categories.map((c) => ({ value: String(c.id), label: c.name }))]"
+          placeholder="Semua kategori"
+          :options="categoryOptions"
         />
         <AppSelect
           v-model="archClassification"
           label="Filter klasifikasi"
           hide-label
-          :options="[{ value: '', label: 'Semua klasifikasi' }, ...classifications.map((c) => ({ value: String(c.id), label: `${c.code} — ${c.title}` }))]"
+          placeholder="Semua klasifikasi"
+          :options="classificationOptions"
         />
       </div>
 
-      <div v-if="archLoading" class="sev-card sev-loading" aria-label="Memuat arsip">
+      <div v-if="archLoading" class="sev-loading" aria-label="Memuat arsip">
         <AppSkeleton height="1rem" />
         <AppSkeleton height="1rem" width="80%" />
       </div>
 
-      <div v-else-if="archError" class="sev-card">
+      <div v-else-if="archError">
         <EmptyState title="Gagal memuat data" :description="archError">
           <template #action><AppButton variant="primary" @click="fetchArchives(archMeta.current_page)">Coba lagi</AppButton></template>
         </EmptyState>
@@ -389,15 +456,19 @@ onMounted(() => {
         <DataTable
           :columns="archColumns"
           :rows="archives"
-          empty-title="Belum ada arsip"
-          empty-description="Surat yang diarsipkan akan tampil di sini sesuai fase retensinya."
+          :caption="`${archMeta.total} arsip`"
+          :empty-title="archEmptyTitle"
+          :empty-description="archEmptyDescription"
         >
-          <template #cell-registration_number="{ row }">{{ row.letter?.registration_number }}</template>
-          <template #cell-subject="{ row }">
-            <span class="sev-subject">{{ row.letter?.subject }}</span>
+          <template #cell-registration_number="{ row }">
+            <span class="sev-doc-number">{{ row.letter?.registration_number }}</span>
           </template>
-          <template #cell-type="{ row }">{{ ARCHIVE_TYPE[row.type]?.label ?? row.type }}</template>
-          <template #cell-category="{ row }">{{ row.category?.name ?? '—' }}</template>
+          <template #cell-subject="{ row }">
+            <span class="sev-idx-subject">
+              <strong>{{ row.letter?.subject }}</strong>
+              <small>{{ ARCHIVE_TYPE[row.type]?.label ?? row.type }} · {{ row.category?.name ?? 'Tanpa kategori' }}</small>
+            </span>
+          </template>
           <template #cell-expires_at="{ row }">{{ formatDateId(row.expires_at) }}</template>
           <template #cell-phase="{ row }">
             <StatusBadge :tone="ARCHIVE_PHASE[row.phase]?.tone ?? 'neutral'">
@@ -411,10 +482,9 @@ onMounted(() => {
             <MobileDataCard
               v-for="row in cardRows"
               :key="row.id"
-              :title="row.letter?.subject ?? 'Arsip'"
+              :title="row.letter?.registration_number ?? 'Arsip'"
               :fields="[
-                { key: 'reg', label: 'Registrasi', value: row.letter?.registration_number ?? '—' },
-                { key: 'type', label: 'Jenis', value: ARCHIVE_TYPE[row.type]?.label ?? row.type },
+                { key: 'subject', label: 'Perihal', value: row.letter?.subject ?? '—' },
                 { key: 'exp', label: 'Kedaluwarsa', value: formatDateId(row.expires_at) },
                 { key: 'phase', label: 'Fase', value: ARCHIVE_PHASE[row.phase]?.label ?? row.phase },
               ]"
@@ -444,15 +514,15 @@ onMounted(() => {
     <div v-if="tab === 'kategori'" class="sev-tabpanel">
       <div class="sev-toolbar sev-toolbar--split">
         <SearchInput v-model="catSearch" placeholder="Cari kategori…" @search="fetchCategories" />
-        <AppButton variant="primary" @click="catEditor = { open: true, id: null, form: { name: '', code: '', description: '' }, errors: {}, saving: false }">
+        <AppButton variant="primary" @click="catEditor = { open: true, id: null, form: { parent_id: '', name: '', code: '', description: '' }, errors: {}, saving: false }">
           Tambah Kategori
         </AppButton>
       </div>
 
-      <div v-if="catLoading" class="sev-card sev-loading" aria-label="Memuat kategori">
+      <div v-if="catLoading" class="sev-loading" aria-label="Memuat kategori">
         <AppSkeleton height="1rem" />
       </div>
-      <div v-else-if="catError" class="sev-card">
+      <div v-else-if="catError">
         <EmptyState title="Gagal memuat data" :description="catError">
           <template #action><AppButton variant="primary" @click="fetchCategories">Coba lagi</AppButton></template>
         </EmptyState>
@@ -468,10 +538,12 @@ onMounted(() => {
         empty-title="Belum ada kategori"
         empty-description="Kategori membantu pengelompokan arsip."
       >
+        <template #cell-name="{ row }">{{ row.parent?.name ? `${row.parent.name} / ` : '' }}{{ row.name }}</template>
         <template #cell-code="{ row }">{{ row.code || '—' }}</template>
+        <template #cell-title="{ row }">{{ row.parent ? `${row.parent.code} — ${row.parent.title} / ` : '' }}{{ row.title }}</template>
         <template #actions="{ row }">
           <div class="sev-row-actions">
-            <AppButton variant="ghost" size="sm" @click="catEditor = { open: true, id: row.id, form: { name: row.name, code: row.code ?? '', description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
+            <AppButton variant="ghost" size="sm" @click="catEditor = { open: true, id: row.id, form: { parent_id: row.parent_id ? String(row.parent_id) : '', name: row.name, code: row.code ?? '', description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
             <AppButton variant="ghost" size="sm" @click="catDelete = { open: true, target: row, loading: false }">Hapus</AppButton>
           </div>
         </template>
@@ -486,7 +558,7 @@ onMounted(() => {
             ]"
           >
             <template #actions>
-              <AppButton variant="secondary" size="sm" @click="catEditor = { open: true, id: row.id, form: { name: row.name, code: row.code ?? '', description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
+              <AppButton variant="secondary" size="sm" @click="catEditor = { open: true, id: row.id, form: { parent_id: row.parent_id ? String(row.parent_id) : '', name: row.name, code: row.code ?? '', description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
               <AppButton variant="secondary" size="sm" @click="catDelete = { open: true, target: row, loading: false }">Hapus</AppButton>
             </template>
           </MobileDataCard>
@@ -495,6 +567,15 @@ onMounted(() => {
 
       <BaseModal :open="catEditor.open" :title="catEditor.id ? 'Ubah Kategori' : 'Tambah Kategori'" @close="catEditor.open = false">
         <form class="sev-modal-form" @submit.prevent="saveCategory">
+          <AppSelect
+            v-model="catEditor.form.parent_id"
+            label="Induk kategori (opsional)"
+            :options="[
+              { value: '', label: 'Kategori utama' },
+              ...categoryOptions.filter((item) => Number(item.value) !== catEditor.id),
+            ]"
+            :error="fieldError(catEditor.errors, 'parent_id')"
+          />
           <TextInput v-model="catEditor.form.name" label="Nama kategori" required :error="fieldError(catEditor.errors, 'name')" />
           <TextInput v-model="catEditor.form.code" label="Kode (opsional)" placeholder="mis. UM" :error="fieldError(catEditor.errors, 'code')" />
           <AppTextarea v-model="catEditor.form.description" label="Keterangan (opsional)" :rows="3" :error="fieldError(catEditor.errors, 'description')" />
@@ -521,15 +602,15 @@ onMounted(() => {
     <div v-if="tab === 'klasifikasi'" class="sev-tabpanel">
       <div class="sev-toolbar sev-toolbar--split">
         <SearchInput v-model="codeSearch" placeholder="Cari kode atau judul…" @search="fetchClassifications" />
-        <AppButton variant="primary" @click="codeEditor = { open: true, id: null, form: { code: '', title: '', description: '' }, errors: {}, saving: false }">
+        <AppButton variant="primary" @click="codeEditor = { open: true, id: null, form: { parent_id: '', code: '', title: '', description: '' }, errors: {}, saving: false }">
           Tambah Klasifikasi
         </AppButton>
       </div>
 
-      <div v-if="codeLoading" class="sev-card sev-loading" aria-label="Memuat klasifikasi">
+      <div v-if="codeLoading" class="sev-loading" aria-label="Memuat klasifikasi">
         <AppSkeleton height="1rem" />
       </div>
-      <div v-else-if="codeError" class="sev-card">
+      <div v-else-if="codeError">
         <EmptyState title="Gagal memuat data" :description="codeError">
           <template #action><AppButton variant="primary" @click="fetchClassifications">Coba lagi</AppButton></template>
         </EmptyState>
@@ -547,7 +628,7 @@ onMounted(() => {
       >
         <template #actions="{ row }">
           <div class="sev-row-actions">
-            <AppButton variant="ghost" size="sm" @click="codeEditor = { open: true, id: row.id, form: { code: row.code, title: row.title, description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
+            <AppButton variant="ghost" size="sm" @click="codeEditor = { open: true, id: row.id, form: { parent_id: row.parent_id ? String(row.parent_id) : '', code: row.code, title: row.title, description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
             <AppButton variant="ghost" size="sm" @click="codeDelete = { open: true, target: row, loading: false }">Hapus</AppButton>
           </div>
         </template>
@@ -559,7 +640,7 @@ onMounted(() => {
             :fields="[{ key: 'count', label: 'Arsip', value: String(row.archives_count ?? 0) }]"
           >
             <template #actions>
-              <AppButton variant="secondary" size="sm" @click="codeEditor = { open: true, id: row.id, form: { code: row.code, title: row.title, description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
+              <AppButton variant="secondary" size="sm" @click="codeEditor = { open: true, id: row.id, form: { parent_id: row.parent_id ? String(row.parent_id) : '', code: row.code, title: row.title, description: row.description ?? '' }, errors: {}, saving: false }">Ubah</AppButton>
               <AppButton variant="secondary" size="sm" @click="codeDelete = { open: true, target: row, loading: false }">Hapus</AppButton>
             </template>
           </MobileDataCard>
@@ -568,6 +649,15 @@ onMounted(() => {
 
       <BaseModal :open="codeEditor.open" :title="codeEditor.id ? 'Ubah Klasifikasi' : 'Tambah Klasifikasi'" @close="codeEditor.open = false">
         <form class="sev-modal-form" @submit.prevent="saveClassification">
+          <AppSelect
+            v-model="codeEditor.form.parent_id"
+            label="Induk klasifikasi (opsional)"
+            :options="[
+              { value: '', label: 'Klasifikasi utama' },
+              ...classificationOptions.filter((item) => Number(item.value) !== codeEditor.id),
+            ]"
+            :error="fieldError(codeEditor.errors, 'parent_id')"
+          />
           <TextInput v-model="codeEditor.form.code" label="Kode" placeholder="mis. UM.01" required :error="fieldError(codeEditor.errors, 'code')" />
           <TextInput v-model="codeEditor.form.title" label="Judul" required :error="fieldError(codeEditor.errors, 'title')" />
           <AppTextarea v-model="codeEditor.form.description" label="Keterangan (opsional)" :rows="3" :error="fieldError(codeEditor.errors, 'description')" />
@@ -593,16 +683,15 @@ onMounted(() => {
     <!-- ============ RETENSI ============ -->
     <div v-if="tab === 'retensi'" class="sev-tabpanel">
       <div class="sev-toolbar sev-toolbar--split">
-        <p class="sev-caption">Jadwal retensi menentukan fase aktif, inaktif, dan kedaluwarsa arsip.</p>
         <AppButton variant="primary" @click="retEditor = { open: true, id: null, form: { name: '', classification_code_id: '', active_years: 2, inactive_years: 3, status: 'active', description: '' }, errors: {}, saving: false }">
           Tambah Retensi
         </AppButton>
       </div>
 
-      <div v-if="retLoading" class="sev-card sev-loading" aria-label="Memuat retensi">
+      <div v-if="retLoading" class="sev-loading" aria-label="Memuat retensi">
         <AppSkeleton height="1rem" />
       </div>
-      <div v-else-if="retError" class="sev-card">
+      <div v-else-if="retError">
         <EmptyState title="Gagal memuat data" :description="retError">
           <template #action><AppButton variant="primary" @click="fetchRetentions">Coba lagi</AppButton></template>
         </EmptyState>
@@ -616,7 +705,7 @@ onMounted(() => {
         ]"
         :rows="retRows"
         empty-title="Belum ada jadwal retensi"
-        empty-description="Tentukan masa simpan arsip aktif dan inaktif dalam tahun."
+        empty-description="Jadwal menentukan fase aktif, inaktif, dan kedaluwarsa arsip."
       >
         <template #cell-schedule="{ row }">{{ row.active_years }} th / {{ row.inactive_years }} th</template>
         <template #cell-status="{ row }">
@@ -654,7 +743,7 @@ onMounted(() => {
           <AppSelect
             v-model="retEditor.form.classification_code_id"
             label="Klasifikasi (opsional)"
-            :options="[{ value: '', label: 'Tanpa klasifikasi' }, ...classifications.map((c) => ({ value: String(c.id), label: `${c.code} — ${c.title}` }))]"
+            :options="[{ value: '', label: 'Tanpa klasifikasi' }, ...classificationOptions]"
             :error="fieldError(retEditor.errors, 'classification_code_id')"
           />
           <div class="sev-form__grid">
@@ -693,22 +782,30 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.sev-tabpanel { margin-top: var(--space-lg); }
-.sev-toolbar { display: grid; grid-template-columns: 1fr 12rem 12rem 14rem; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.sev-tabpanel { margin-top: var(--space-md); }
+.sev-toolbar--archive { grid-template-columns: minmax(0, 1fr) repeat(5, minmax(0, 9rem)); }
 .sev-toolbar--split { grid-template-columns: 1fr auto; align-items: center; }
 .sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-subject {
-  display: inline-block; max-width: 20rem;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+.sev-idx-subject { display: flex; flex-direction: column; min-width: 0; }
+.sev-idx-subject strong {
+  font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.sev-idx-subject small {
+  font-size: var(--text-xs); color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem;
 }
 .sev-row-actions { display: inline-flex; gap: 0.125rem; }
 .sev-pagination-wrap { margin-top: var(--space-md); }
 .sev-modal-form { display: flex; flex-direction: column; gap: var(--space-md); }
 .sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
-@media (max-width: 1024px) {
-  .sev-toolbar { grid-template-columns: 1fr 1fr; }
+@media (max-width: 1200px) {
+  .sev-toolbar--archive { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  .sev-toolbar, .sev-toolbar--split, .sev-form__grid { grid-template-columns: 1fr; }
+  .sev-toolbar--split, .sev-form__grid { grid-template-columns: 1fr; }
+  .sev-toolbar--archive { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+  .sev-toolbar--archive > :first-child { grid-column: 1 / -1; min-width: 0; }
+  .sev-toolbar--archive .sev-field { min-width: 0; }
 }
 </style>

@@ -1,11 +1,11 @@
 export const OUTGOING_STATUS = {
   draft: { label: 'Draf', tone: 'neutral' },
   in_review: { label: 'Review', tone: 'info' },
-  reviewed: { label: 'Siap Persetujuan', tone: 'primary' },
-  approved: { label: 'Disetujui', tone: 'success' },
-  rejected: { label: 'Ditolak', tone: 'danger' },
-  issued: { label: 'Terbit', tone: 'success' },
+  reviewed: { label: 'Menunggu persetujuan', tone: 'primary' },
+  approved: { label: 'Menunggu TTE', tone: 'warning' },
+  rejected: { label: 'Dikembalikan', tone: 'danger' },
   signed: { label: 'Ditandatangani', tone: 'success' },
+  issued: { label: 'Diterbitkan', tone: 'success' },
   archived: { label: 'Diarsipkan', tone: 'neutral' },
 }
 
@@ -33,15 +33,14 @@ export const TEMPLATE_STATUS = {
 export const FLOW_STEPS = [
   { label: 'Draf' },
   { label: 'Review' },
-  { label: 'Persetujuan' },
-  { label: 'Issue' },
-  { label: 'Signature' },
+  { label: 'Persetujuan & TTE' },
+  { label: 'Penerbitan' },
   { label: 'Arsip' },
 ]
 
 /**
  * Map letter status to the active step of the outgoing flow.
- * Approval/issue/signature transitions arrive in Phase 7.
+ * The projection follows review, approval, TTE, issue, and archive states.
  */
 export function flowActiveIndex(status) {
   const map = {
@@ -49,10 +48,10 @@ export function flowActiveIndex(status) {
     in_review: 1,
     rejected: 1,
     reviewed: 2,
-    approved: 3,
+    approved: 2,
+    signed: 3,
     issued: 4,
-    signed: 5,
-    archived: 6,
+    archived: FLOW_STEPS.length,
   }
   return map[status] ?? 0
 }

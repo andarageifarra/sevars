@@ -4,8 +4,16 @@ export function listLetters(params = {}) {
   return client.get('/incoming-letters', { params })
 }
 
+export function getNextIncomingAgenda() {
+  return client.get('/incoming-letters/next-agenda')
+}
+
 export function getLetter(id) {
   return client.get(`/incoming-letters/${id}`)
+}
+
+export function verifyIncomingLetter(id) {
+  return client.post(`/incoming-letters/${id}/verify`)
 }
 
 export function createLetter(formData) {
@@ -34,6 +42,14 @@ export function listDispositions(letterId) {
   return client.get(`/incoming-letters/${letterId}/dispositions`)
 }
 
+export function getDisposition(id) {
+  return client.get(`/dispositions/${id}`)
+}
+
+export function listAssignedDispositions() {
+  return client.get('/dispositions/assigned')
+}
+
 export function createDisposition(letterId, payload) {
   return client.post(`/incoming-letters/${letterId}/dispositions`, payload)
 }
@@ -44,6 +60,10 @@ export function updateDisposition(id, payload) {
 
 export function respondDisposition(id, payload) {
   return client.patch(`/dispositions/${id}/respond`, payload)
+}
+
+export function forwardDisposition(id) {
+  return client.post(`/dispositions/${id}/forward`)
 }
 
 export function deleteDisposition(id) {

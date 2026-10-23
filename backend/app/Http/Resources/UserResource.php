@@ -2,13 +2,14 @@
 
 namespace App\Http\Resources;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Public shape of a user. Never exposes password, tokens, or secrets.
  *
- * @mixin \App\Models\User
+ * @mixin User
  */
 class UserResource extends JsonResource
 {
@@ -24,6 +25,16 @@ class UserResource extends JsonResource
             'nip' => $this->nip,
             'position' => $this->position,
             'phone' => $this->phone,
+            'profile_photo_url' => $this->profile_photo_path
+                ? $request->getSchemeAndHttpHost().route('api.profile-photos.show', [
+                    'filename' => basename($this->profile_photo_path),
+                ], false)
+                : null,
+            'signature_image_url' => $this->signature_image_path
+                ? $request->getSchemeAndHttpHost().route('api.signature-images.show', [
+                    'filename' => basename($this->signature_image_path),
+                ], false)
+                : null,
             'status' => $this->status,
             'role' => $this->whenLoaded('role', fn () => [
                 'id' => $this->role->id,

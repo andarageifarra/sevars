@@ -49,6 +49,23 @@ class ArchiveController extends Controller
             );
         }
 
+        if ($request->filled('year')) {
+            $year = $request->integer('year');
+            $query->where(fn ($q) => $q
+                ->whereHasMorph('archivable', IncomingLetter::class, fn ($sq) => $sq
+                    ->where(fn ($yearQuery) => $yearQuery
+                        ->where('agenda_year', $year)
+                        ->orWhere(fn ($legacyQuery) => $legacyQuery
+                            ->whereNull('agenda_year')
+                            ->whereYear('letter_date', $year))))
+                ->orWhereHasMorph('archivable', OutgoingLetter::class, fn ($sq) => $sq
+                    ->where(fn ($yearQuery) => $yearQuery
+                        ->where('official_year', $year)
+                        ->orWhere(fn ($legacyQuery) => $legacyQuery
+                            ->whereNull('official_year')
+                            ->whereYear('issued_at', $year)))));
+        }
+
         if ($request->filled('type') && in_array($request->input('type'), ['incoming', 'outgoing'], true)) {
             $query->where('archivable_type', $request->input('type') === 'incoming'
                 ? IncomingLetter::class

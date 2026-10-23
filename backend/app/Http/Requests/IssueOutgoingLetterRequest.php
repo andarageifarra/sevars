@@ -22,7 +22,6 @@ class IssueOutgoingLetterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'letter_number' => ['required', 'string', 'max:128', 'unique:outgoing_letters,letter_number'],
         ];
     }
 }

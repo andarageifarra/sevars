@@ -1,6 +1,7 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { listCategories, listClassifications, listRetentions } from '@/api/archive'
+import { toApiError } from '@/api/client'
 import AppButton from '@/components/AppButton.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppTextarea from '@/components/AppTextarea.vue'
@@ -22,9 +23,45 @@ const classificationId = ref('')
 const retentionId = ref('')
 const notes = ref('')
 const optionsLoaded = ref(false)
+const optionsError = ref('')
+const categoryOptions = computed(() => {
+  const options = []
+  const visited = new Set()
+  const appendChildren = (parentId, depth) => {
+    for (const category of categories.value.filter((item) => (item.parent_id ?? null) === parentId)) {
+      if (visited.has(category.id)) continue
+      visited.add(category.id)
+      options.push({
+        value: String(category.id),
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${category.name}`,
+      })
+      appendChildren(category.id, depth + 1)
+    }
+  }
+  appendChildren(null, 0)
+  return options
+})
+const classificationOptions = computed(() => {
+  const options = []
+  const visited = new Set()
+  const appendChildren = (parentId, depth) => {
+    for (const code of classifications.value.filter((item) => (item.parent_id ?? null) === parentId)) {
+      if (visited.has(code.id)) continue
+      visited.add(code.id)
+      options.push({
+        value: String(code.id),
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}`,
+      })
+      appendChildren(code.id, depth + 1)
+    }
+  }
+  appendChildren(null, 0)
+  return options
+})
 
 async function ensureOptions() {
   if (optionsLoaded.value) return
+  optionsError.value = ''
   try {
     const [cats, codes, rets] = await Promise.all([
       listCategories({ per_page: 100 }),
@@ -35,8 +72,8 @@ async function ensureOptions() {
     classifications.value = codes.data.data ?? []
     retentions.value = (rets.data.data ?? []).filter((r) => r.status === 'active')
     optionsLoaded.value = true
-  } catch {
-    /* parent surfaces fetch errors on submit; selects stay empty */
+  } catch (error) {
+    optionsError.value = toApiError(error).message
   }
 }
 
@@ -70,25 +107,36 @@ function fieldError(errors, key) {
 <template>
   <BaseModal :open="open" title="Arsipkan Surat" @close="$emit('close')">
     <form class="sev-modal-form" @submit.prevent="handleSubmit">
-      <p class="sev-caption">Pengarsipan bersifat final. Surat keluar dari alur operasional.</p>
+      <div class="sev-archive-notice" role="note">
+        <strong>Pengarsipan bersifat final.</strong>
+        <span>Surat keluar dari alur operasional dan masuk indeks arsip digital.</span>
+      </div>
+      <div v-if="optionsError" class="sev-field__error" role="alert">
+        Gagal memuat pilihan metadata arsip: {{ optionsError }}
+        <AppButton variant="ghost" size="sm" @click="ensureOptions">Coba muat ulang pilihan</AppButton>
+      </div>
       <AppSelect
         v-model="categoryId"
         label="Kategori (opsional)"
-        :options="[{ value: '', label: 'Tanpa kategori' }, ...categories.map((c) => ({ value: String(c.id), label: c.name }))]"
+        :options="[{ value: '', label: 'Tanpa kategori' }, ...categoryOptions]"
         :error="fieldError(errors, 'category_id')"
       />
       <AppSelect
         v-model="classificationId"
         label="Klasifikasi (opsional)"
-        :options="[{ value: '', label: 'Tanpa klasifikasi' }, ...classifications.map((c) => ({ value: String(c.id), label: `${c.code} — ${c.title}` }))]"
+        :options="[{ value: '', label: 'Tanpa klasifikasi' }, ...classificationOptions]"
         :error="fieldError(errors, 'classification_code_id')"
       />
       <AppSelect
         v-model="retentionId"
-        label="Jadwal retensi (opsional)"
-        :options="[{ value: '', label: 'Tanpa jadwal (aktif permanen)' }, ...retentions.map((r) => ({ value: String(r.id), label: `${r.name} — ${r.active_years}+${r.inactive_years} th` }))]"
+        label="Jadwal retensi"
+        required
+        :options="[{ value: '', label: 'Pilih jadwal retensi' }, ...retentions.map((r) => ({ value: String(r.id), label: `${r.name} — ${r.active_years}+${r.inactive_years} th` }))]"
         :error="fieldError(errors, 'retention_id')"
       />
+      <p v-if="!optionsError && retentions.length === 0" class="sev-field__error" role="alert">
+        Belum ada jadwal retensi aktif. Tambahkan jadwal retensi sebelum mengarsipkan.
+      </p>
       <AppTextarea
         v-model="notes"
         label="Catatan pengarsipan (opsional)"
@@ -98,11 +146,22 @@ function fieldError(errors, key) {
     </form>
     <template #footer>
       <AppButton variant="secondary" @click="$emit('close')">Batal</AppButton>
-      <AppButton variant="primary" :loading="saving" @click="handleSubmit">Arsipkan</AppButton>
+      <AppButton variant="primary" :loading="saving" :disabled="!retentionId || retentions.length === 0" @click="handleSubmit">Arsipkan</AppButton>
     </template>
   </BaseModal>
 </template>
 
 <style scoped>
 .sev-modal-form { display: flex; flex-direction: column; gap: var(--space-md); }
+.sev-archive-notice {
+  display: flex; flex-direction: column; gap: 0.125rem;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-left: 3px solid var(--accent-tick);
+  border-radius: var(--radius-doc);
+  font-size: var(--text-sm);
+}
+.sev-archive-notice strong { color: var(--accent-strong); }
+.sev-archive-notice span { color: var(--text-secondary); }
 </style>

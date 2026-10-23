@@ -1,4 +1,5 @@
 <script setup>
+import { Plus } from 'lucide-vue-next'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
@@ -16,7 +17,7 @@ import SearchInput from '@/components/SearchInput.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
-import { LETTER_STATUS, formatDateId } from './labels'
+import { LETTER_STATUS, LETTER_PRIORITY, formatDateId } from './labels'
 
 const auth = useAuthStore()
 const toast = useToastStore()
@@ -34,12 +35,19 @@ const priority = ref('')
 
 const confirmDelete = ref({ open: false, target: null, loading: false })
 
+const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '' || priority.value !== '')
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat yang sesuai' : 'Belum ada surat masuk'))
+const emptyDescription = computed(() => (
+  isFiltering.value
+    ? 'Tidak ada hasil — ubah filter.'
+    : 'Surat yang dicatat Staf TU akan terdaftar di sini.'
+))
+
 const columns = [
   { key: 'letter_number', label: 'Nomor Surat' },
+  { key: 'subject', label: 'Perihal' },
   { key: 'letter_date', label: 'Tgl. Surat' },
   { key: 'received_date', label: 'Diterima' },
-  { key: 'sender', label: 'Pengirim' },
-  { key: 'subject', label: 'Perihal' },
   { key: 'status', label: 'Status', align: 'center' },
 ]
 
@@ -75,6 +83,13 @@ function askDelete(row) {
   confirmDelete.value = { open: true, target: row, loading: false }
 }
 
+function workMarker(statusValue) {
+  if (statusValue === 'registered') return { label: 'Menunggu verifikasi TU', tone: 'warning' }
+  if (statusValue === 'verified') return { label: 'Menunggu disposisi', tone: 'primary' }
+  if (statusValue === 'disposed' || statusValue === 'in_progress') return { label: 'Sedang diproses', tone: 'info' }
+  return null
+}
+
 async function handleDelete() {
   const target = confirmDelete.value.target
   if (!target) return
@@ -98,28 +113,30 @@ onMounted(() => fetchLetters(1))
 </script>
 
 <template>
-  <div>
+  <div class="sev-page sev-inbox">
     <PageHeader
       title="Surat Masuk"
-      description="Pencatatan, disposisi, pemrosesan, hingga pengarsipan surat yang diterima sekolah."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Surat Masuk' }]"
     >
       <template v-if="canManage" #actions>
-        <AppButton variant="primary" to="/app/surat-masuk/baru">Catat Surat</AppButton>
+        <AppButton class="sev-mobile-create" variant="primary" to="/app/surat-masuk/baru">
+          <Plus aria-hidden="true" /> Tambah Surat Masuk
+        </AppButton>
       </template>
     </PageHeader>
 
-    <div class="sev-toolbar">
+    <div class="sev-toolbar" role="search">
       <SearchInput v-model="search" placeholder="Cari nomor, pengirim, perihal…" @search="onSearch" @clear="onSearch" />
       <AppSelect
         v-model="status"
         label="Filter status"
         hide-label
+        placeholder="Semua status"
         :options="[
-          { value: '', label: 'Semua status' },
           { value: 'registered', label: 'Tercatat' },
+          { value: 'verified', label: 'Terverifikasi' },
           { value: 'disposed', label: 'Didisposisi' },
           { value: 'in_progress', label: 'Diproses' },
+          { value: 'completed', label: 'Selesai' },
           { value: 'archived', label: 'Diarsipkan' },
         ]"
       />
@@ -127,8 +144,8 @@ onMounted(() => fetchLetters(1))
         v-model="priority"
         label="Filter prioritas"
         hide-label
+        placeholder="Semua prioritas"
         :options="[
-          { value: '', label: 'Semua prioritas' },
           { value: 'normal', label: 'Biasa' },
           { value: 'important', label: 'Penting' },
           { value: 'urgent', label: 'Segera' },
@@ -136,13 +153,13 @@ onMounted(() => fetchLetters(1))
       />
     </div>
 
-    <div v-if="loading" class="sev-card sev-loading" aria-label="Memuat daftar surat">
+    <div v-if="loading" class="sev-loading" aria-label="Memuat daftar surat">
       <AppSkeleton height="1rem" />
       <AppSkeleton height="1rem" width="80%" />
       <AppSkeleton height="1rem" width="60%" />
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat data" :description="loadError">
         <template #action><AppButton variant="primary" @click="fetchLetters(meta.current_page)">Coba lagi</AppButton></template>
       </EmptyState>
@@ -152,18 +169,36 @@ onMounted(() => fetchLetters(1))
       <DataTable
         :columns="columns"
         :rows="rows"
-        empty-title="Belum ada surat masuk"
-        empty-description="Surat yang dicatat akan tampil di sini. Gunakan tombol Catat Surat untuk mencatat surat baru."
+        :caption="`${meta.total} surat`"
+        :empty-title="emptyTitle"
+        :empty-description="emptyDescription"
       >
+        <template #cell-letter_number="{ row }">
+          <span class="sev-idx-number">
+            <span class="sev-doc-number">{{ row.letter_number }}</span>
+            <small class="sev-idx-reg">{{ row.registration_number }}</small>
+          </span>
+        </template>
         <template #cell-letter_date="{ row }">{{ formatDateId(row.letter_date) }}</template>
         <template #cell-received_date="{ row }">{{ formatDateId(row.received_date) }}</template>
         <template #cell-subject="{ row }">
-          <span class="sev-subject">{{ row.subject }}</span>
+          <span class="sev-idx-subject">
+            <strong>{{ row.subject }}</strong>
+            <small class="sev-idx-sender">{{ row.sender }}</small>
+            <small v-if="row.priority && row.priority !== 'normal'" class="sev-idx-priority" :class="`is-${row.priority}`">
+              {{ LETTER_PRIORITY[row.priority]?.label ?? row.priority }}
+            </small>
+          </span>
         </template>
         <template #cell-status="{ row }">
-          <StatusBadge :tone="LETTER_STATUS[row.status]?.tone ?? 'neutral'">
-            {{ LETTER_STATUS[row.status]?.label ?? row.status }}
-          </StatusBadge>
+          <span class="sev-status-pair">
+            <StatusBadge :tone="LETTER_STATUS[row.status]?.tone ?? 'neutral'">
+              {{ LETTER_STATUS[row.status]?.label ?? row.status }}
+            </StatusBadge>
+            <StatusBadge v-if="workMarker(row.status)" :tone="workMarker(row.status).tone">
+              {{ workMarker(row.status).label }}
+            </StatusBadge>
+          </span>
         </template>
         <template #actions="{ row }">
           <div class="sev-row-actions">
@@ -186,6 +221,12 @@ onMounted(() => fetchLetters(1))
               { key: 'status', label: 'Status', value: LETTER_STATUS[row.status]?.label ?? row.status },
             ]"
           >
+            <template #value-status="{ field }">
+              <span class="sev-status-pair">
+                <StatusBadge :tone="LETTER_STATUS[row.status]?.tone ?? 'neutral'">{{ field.value }}</StatusBadge>
+                <StatusBadge v-if="workMarker(row.status)" :tone="workMarker(row.status).tone">{{ workMarker(row.status).label }}</StatusBadge>
+              </span>
+            </template>
             <template #actions>
               <AppButton variant="primary" size="sm" @click="goDetail(row.id)">Detail</AppButton>
               <template v-if="canManage">
@@ -220,27 +261,48 @@ onMounted(() => fetchLetters(1))
       @close="confirmDelete.open = false"
       @confirm="handleDelete"
     />
+
   </div>
 </template>
 
 <style scoped>
-.sev-toolbar {
-  display: grid;
-  grid-template-columns: 1fr 12rem 12rem;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-md);
-}
+.sev-inbox { gap: 0.625rem; }
+.sev-inbox :deep(.sev-toolbar) { grid-template-columns: minmax(0, 1fr) repeat(2, minmax(7rem, 0.34fr)); }
+.sev-inbox :deep(.sev-page-header__main) { flex: 1 1 auto; }
+.sev-inbox :deep(.sev-page-header__actions) { width: auto; flex: 0 0 auto; }
+.sev-inbox :deep(.sev-page-header__actions > *) { width: auto; flex: 0 0 auto; }
+.sev-inbox :deep(.sev-mobile-create) { width: auto; flex: 0 0 auto; white-space: nowrap; }
 .sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-subject {
-  display: inline-block; max-width: 22rem;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+.sev-idx-number { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.sev-idx-reg { font-size: 0.6875rem; color: var(--text-muted); font-family: var(--font-mono); }
+.sev-idx-subject { display: flex; flex-direction: column; gap: 0.0625rem; min-width: 0; }
+.sev-idx-subject strong {
+  font-size: var(--text-sm); font-weight: var(--font-bold); letter-spacing: -0.01em;
+  color: var(--text-primary); overflow-wrap: anywhere; line-height: var(--leading-snug);
 }
+.sev-idx-sender {
+  font-size: var(--text-xs); color: var(--text-secondary); font-weight: var(--font-medium);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem;
+}
+.sev-idx-priority {
+  font-size: 0.625rem; font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  align-self: flex-start; margin-top: 0.125rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--radius-doc);
+}
+.sev-idx-priority.is-important { color: var(--warning); background: var(--warning-soft); border: 1px solid var(--warning-border); }
+.sev-idx-priority.is-urgent { color: var(--danger); background: var(--danger-soft); border: 1px solid var(--danger-border); }
 .sev-row-actions { display: inline-flex; gap: 0.125rem; }
-.sev-pagination-wrap { margin-top: var(--space-md); }
-@media (max-width: 1024px) {
-  .sev-toolbar { grid-template-columns: 1fr 1fr; }
-}
+.sev-status-pair { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; }
+.sev-pagination-wrap { margin-top: 0.5rem; }
 @media (max-width: 640px) {
-  .sev-toolbar { grid-template-columns: 1fr; }
+  .sev-inbox :deep(.sev-toolbar) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
+  .sev-inbox :deep(.sev-toolbar > :first-child) { grid-column: 1 / -1; }
+  .sev-inbox :deep(.sev-page-header) { flex-wrap: nowrap; align-items: center; }
+  .sev-inbox :deep(.sev-page-header__actions) { width: auto; flex: 0 0 auto; }
+  .sev-inbox :deep(.sev-page-header__actions > *) { width: auto; flex: 0 0 auto; }
+  .sev-inbox :deep(.sev-mobile-create) { width: auto; flex: 0 0 auto; min-height: 2.25rem; padding: 0.35rem 0.5rem; font-size: 0.6rem; }
+  .sev-inbox :deep(.sev-page-header) { padding-bottom: 0.25rem; margin-bottom: 0.25rem; }
 }
 </style>

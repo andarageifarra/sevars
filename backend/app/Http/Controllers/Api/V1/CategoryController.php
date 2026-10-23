@@ -18,7 +18,7 @@ class CategoryController extends Controller
     {
         Gate::authorize('viewAny', Category::class);
 
-        $query = Category::withCount('archives');
+        $query = Category::with(['parent:id,name'])->withCount('archives');
 
         if ($request->filled('search')) {
             $search = '%'.$request->string('search')->toString().'%';
@@ -35,6 +35,7 @@ class CategoryController extends Controller
     public function store(StoreCategoryRequest $request): JsonResponse
     {
         $category = Category::create($request->validated());
+        $category->load('parent');
 
         ActivityLogger::log('categories.create', $category, "Kategori “{$category->name}” dibuat.");
 
@@ -47,7 +48,7 @@ class CategoryController extends Controller
     public function show(Category $category): JsonResponse
     {
         Gate::authorize('view', Category::class);
-        $category->loadCount('archives');
+        $category->load(['parent:id,name'])->loadCount('archives');
 
         return response()->json([
             'data' => new CategoryResource($category),
@@ -57,6 +58,7 @@ class CategoryController extends Controller
     public function update(UpdateCategoryRequest $request, Category $category): JsonResponse
     {
         $category->update($request->validated());
+        $category->load('parent');
 
         ActivityLogger::log('categories.update', $category, "Kategori “{$category->name}” diperbarui.");
 

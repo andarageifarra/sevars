@@ -8,7 +8,7 @@ use Illuminate\Database\Seeder;
 class RoleSeeder extends Seeder
 {
     /**
-     * The only three roles in SEVARS. Never add others here.
+     * The roles used by the school's correspondence workflow.
      */
     public function run(): void
     {
@@ -22,6 +22,11 @@ class RoleSeeder extends Seeder
                 'slug' => Role::STAF_TU,
                 'name' => 'Staf TU',
                 'description' => 'Tata Usaha staff: handles letters, dispositions, and archives.',
+            ],
+            [
+                'slug' => Role::KEPALA_TU,
+                'name' => 'Kepala TU',
+                'description' => 'Verifies incoming letters and forwards approved dispositions to the assigned unit.',
             ],
             [
                 'slug' => Role::KEPALA_SEKOLAH,

@@ -6,6 +6,8 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class AuthFlowTest extends TestCase
@@ -16,18 +18,20 @@ class AuthFlowTest extends TestCase
     {
         parent::setUp();
         $this->seed(RoleSeeder::class);
+        Storage::fake('public');
     }
 
     public function test_register_creates_pending_user_without_token(): void
     {
-        $response = $this->postJson('/api/v1/register', [
+        $response = $this->post('/api/v1/register', [
             'name' => 'Budi Staf',
             'email' => 'budi@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'nip' => '199001012015031001',
             'position' => 'Staf TU',
-        ]);
+            'signature_image' => UploadedFile::fake()->image('signature.png'),
+        ], ['Accept' => 'application/json']);
 
         $response->assertCreated()
             ->assertJsonPath('data.status', User::STATUS_PENDING)
@@ -45,13 +49,14 @@ class AuthFlowTest extends TestCase
     public function test_register_rejects_privileged_roles(): void
     {
         foreach ([Role::ADMIN, Role::KEPALA_SEKOLAH] as $slug) {
-            $this->postJson('/api/v1/register', [
+            $this->post('/api/v1/register', [
                 'name' => 'Sneaky',
                 'email' => "sneaky-{$slug}@example.com",
                 'password' => 'password123',
                 'password_confirmation' => 'password123',
                 'role' => $slug,
-            ])->assertUnprocessable();
+                'signature_image' => UploadedFile::fake()->image('signature.png'),
+            ], ['Accept' => 'application/json'])->assertUnprocessable();
         }
 
         $this->assertDatabaseMissing('users', ['email' => 'sneaky-admin@example.com']);
@@ -61,12 +66,13 @@ class AuthFlowTest extends TestCase
     {
         User::factory()->create(['email' => 'dupe@example.com']);
 
-        $this->postJson('/api/v1/register', [
+        $this->post('/api/v1/register', [
             'name' => 'Dupe',
             'email' => 'dupe@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
-        ])->assertUnprocessable()->assertJsonValidationErrors('email');
+            'signature_image' => UploadedFile::fake()->image('signature.png'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('email');
     }
 
     public function test_pending_user_cannot_login(): void

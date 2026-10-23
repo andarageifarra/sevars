@@ -6,6 +6,8 @@ use Database\Factories\QrVerificationFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Str;
 
 class QrVerification extends Model
 {
@@ -49,7 +51,7 @@ class QrVerification extends Model
         }
 
         do {
-            $code = 'SEVARS-'.\Illuminate\Support\Str::upper(\Illuminate\Support\Str::random(12));
+            $code = 'SEVARS-'.Str::upper(Str::random(12));
         } while (static::where('code', $code)->exists());
 
         try {
@@ -60,7 +62,7 @@ class QrVerification extends Model
             ])->save();
 
             return $qr;
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             // Concurrent creation won the race — return the winner.
             return static::where('outgoing_letter_id', $outgoingLetterId)->firstOrFail();
         }

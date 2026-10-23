@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Disposition;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\Disposition
+ * @mixin Disposition
  */
 class DispositionResource extends JsonResource
 {
@@ -27,11 +28,24 @@ class DispositionResource extends JsonResource
                 'name' => $this->toUser->name,
             ]),
             'instruction' => $this->instruction,
+            'instruction_note' => $this->instruction_note,
+            'target_unit' => $this->target_unit,
+            'target_unit_label' => Disposition::allowedTargetUnits()[$this->target_unit] ?? null,
+            'due_at' => $this->due_at?->toIso8601String(),
+            'forwarded_at' => $this->forwarded_at?->toIso8601String(),
+            'deadline_status' => $this->deadlineStatus(),
             'note' => $this->note,
             'status' => $this->status,
             'responded_at' => $this->responded_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
+            'incoming_letter' => $this->whenLoaded('incomingLetter', fn () => [
+                'id' => $this->incomingLetter->id,
+                'registration_number' => $this->incomingLetter->registration_number,
+                'letter_number' => $this->incomingLetter->letter_number,
+                'subject' => $this->incomingLetter->subject,
+                'status' => $this->incomingLetter->status,
+            ]),
         ];
     }
 }

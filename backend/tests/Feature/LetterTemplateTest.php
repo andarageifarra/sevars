@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ClassificationCode;
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
 use App\Models\Role;
@@ -54,7 +55,7 @@ class LetterTemplateTest extends TestCase
             'name' => 'Surat Tugas',
             'category' => 'Kepegawaian',
             'type' => 'resmi',
-            'body' => "Menugaskan {{nama}} pada {{tanggal}}.",
+            'body' => 'Menugaskan {{nama}} pada {{tanggal}}.',
         ])->assertCreated();
 
         $response->assertJsonPath('data.placeholders', ['nama', 'tanggal']);
@@ -76,35 +77,26 @@ class LetterTemplateTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('status');
     }
 
-    public function test_kepala_cannot_manage_but_can_view(): void
+    public function test_kepala_cannot_access_templates(): void
     {
         $template = LetterTemplate::factory()->create(['created_by' => $this->admin->id]);
         Sanctum::actingAs($this->kepala);
 
-        $this->getJson('/api/v1/letter-templates')->assertOk();
-        $this->getJson("/api/v1/letter-templates/{$template->id}")->assertOk();
+        $this->getJson('/api/v1/letter-templates')->assertForbidden();
+        $this->getJson("/api/v1/letter-templates/{$template->id}")->assertForbidden();
         $this->postJson('/api/v1/letter-templates', ['name' => 'X', 'body' => 'Y'])->assertForbidden();
         $this->patchJson("/api/v1/letter-templates/{$template->id}", ['name' => 'Y'])->assertForbidden();
         $this->deleteJson("/api/v1/letter-templates/{$template->id}")->assertForbidden();
     }
 
-    public function test_admin_can_manage_templates(): void
+    public function test_admin_cannot_manage_templates(): void
     {
         Sanctum::actingAs($this->admin);
 
-        $created = $this->postJson('/api/v1/letter-templates', [
+        $this->postJson('/api/v1/letter-templates', [
             'name' => 'Undangan',
             'body' => 'Yth. {{penerima}}',
-        ])->assertCreated();
-        $id = $created->json('data.id');
-
-        // Body change re-extracts placeholders.
-        $this->patchJson("/api/v1/letter-templates/{$id}", ['body' => 'Hadir pada {{hari}} di {{tempat}}.'])
-            ->assertOk()
-            ->assertJsonPath('data.placeholders', ['hari', 'tempat']);
-
-        $this->deleteJson("/api/v1/letter-templates/{$id}")->assertOk();
-        $this->assertDatabaseMissing('letter_templates', ['id' => $id]);
+        ])->assertForbidden();
     }
 
     public function test_deleting_template_preserves_letter_snapshot(): void
@@ -118,6 +110,7 @@ class LetterTemplateTest extends TestCase
         $letter = $this->postJson('/api/v1/outgoing-letters', [
             'registration_number' => 'OUT-SNAPSHOT',
             'subject' => 'Snapshot',
+            'classification_code_id' => ClassificationCode::factory()->create()->id,
             'template_id' => $template->id,
             'placeholder_values' => ['nama' => 'Budi'],
         ])->assertCreated();

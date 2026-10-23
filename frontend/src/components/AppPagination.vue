@@ -70,25 +70,37 @@ const rangeText = computed(() => {
 <style scoped>
 .sev-pagination {
   display: flex; align-items: center; justify-content: space-between;
-  gap: var(--space-md); flex-wrap: wrap;
+  gap: var(--space-sm); flex-wrap: wrap;
+  padding: 0.375rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-doc);
 }
-.sev-pagination__info { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+.sev-pagination__info {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--font-bold);
+  letter-spacing: var(--tracking-ultra);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
 .sev-pagination__controls { display: flex; align-items: center; gap: var(--space-xs); }
 .sev-page-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 2.5rem; height: 2.5rem; padding: 0 0.5rem;
-  font-size: var(--text-sm); font-weight: var(--font-medium);
+  min-width: 2rem; height: 2rem; padding: 0 0.375rem;
+  font-size: var(--text-sm); font-weight: var(--font-bold);
+  font-family: var(--font-mono);
   color: var(--text-secondary);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-doc);
   cursor: pointer;
-  transition: border-color var(--transition-fast), color var(--transition-fast);
+  transition: border-color var(--transition-fast), color var(--transition-fast), background var(--transition-fast);
 }
 .sev-page-btn svg { width: 1rem; height: 1rem; }
-.sev-page-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
-.sev-page-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.sev-page-btn--num.is-current { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sev-page-btn:hover:not(:disabled) { border-color: var(--ink); color: var(--ink); }
+.sev-page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.sev-page-btn--num.is-current { background: var(--ink); border-color: var(--ink); border-top: 2px solid var(--accent-tick); color: #fff; padding-top: calc(0px); }
 @media (max-width: 480px) {
   .sev-page-btn--num:not(.is-current) { display: none; }
 }

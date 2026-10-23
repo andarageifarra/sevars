@@ -28,10 +28,21 @@ class UpdateOutgoingLetterRequest extends FormRequest
         $id = $letter instanceof OutgoingLetter ? $letter->id : null;
 
         return [
-            'registration_number' => ['sometimes', 'string', 'max:64', Rule::unique('outgoing_letters', 'registration_number')->ignore($id)],
+            'classification_code_id' => ['sometimes', 'required', 'integer', 'exists:classification_codes,id'],
+            'security_classification' => ['sometimes', 'string', Rule::in(['B', 'T', 'R', 'SR'])],
             'subject' => ['sometimes', 'string', 'max:255'],
             'content' => ['sometimes', 'string', 'max:100000'],
+            'introductory_text' => ['sometimes', 'nullable', 'string', 'max:10000'],
+            'closing_text' => ['sometimes', 'nullable', 'string', 'max:10000'],
             'priority' => ['sometimes', 'string', Rule::in(['normal', 'important', 'urgent'])],
+            'recipient_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'recipient_position' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'recipient_institution' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'recipient_address' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'recipient_alignment' => ['sometimes', 'string', Rule::in(['left', 'right'])],
+            'attachment_note' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'attachments' => ['sometimes', 'array', 'max:10'],
+            'attachments.*' => ['file', 'mimes:pdf,docx,jpg,jpeg,png', 'max:10240'],
         ];
     }
 }

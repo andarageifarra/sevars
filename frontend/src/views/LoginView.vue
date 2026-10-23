@@ -68,8 +68,8 @@ async function handleLogin() {
 
 <template>
   <AuthLayout
-    title="Masuk ke SEVARS"
-    subtitle="Gunakan akun yang telah disetujui administrator untuk mengakses sistem."
+    title="Masuk"
+    subtitle="Masuk dengan akun instansi Anda."
   >
     <form class="sev-form" novalidate @submit.prevent="handleLogin">
       <div
@@ -126,7 +126,7 @@ async function handleLogin() {
 </template>
 
 <style scoped>
-.sev-form { display: flex; flex-direction: column; gap: var(--space-md); }
+.sev-form { display: flex; flex-direction: column; gap: 0.75rem; }
 .sev-alert {
   margin: 0 0 var(--space-xs);
   padding: var(--space-sm) var(--space-md);
@@ -157,5 +157,5 @@ async function handleLogin() {
 @media (max-width: 480px) {
   .sev-password__toggle { top: 2.05rem; }
 }
-.sev-form__foot { margin: var(--space-sm) 0 0; font-size: var(--text-sm); color: var(--text-muted); text-align: center; }
+.sev-form__foot { margin: 0.25rem 0 0; font-size: var(--text-sm); color: var(--text-muted); text-align: center; }
 </style>

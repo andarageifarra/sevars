@@ -61,6 +61,11 @@ class ArchiveFlowTest extends TestCase
         ]);
     }
 
+    private function retentionPayload(): array
+    {
+        return ['retention_id' => Retention::factory()->create()->id];
+    }
+
     public function test_guest_cannot_access_archives(): void
     {
         $this->getJson('/api/v1/archives')->assertUnauthorized();
@@ -119,6 +124,17 @@ class ArchiveFlowTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('retention_id');
     }
 
+    public function test_archive_requires_active_retention_schedule(): void
+    {
+        $letter = $this->processableIncoming();
+        Sanctum::actingAs($this->staf);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/archive", [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('retention_id');
+        $this->assertDatabaseCount('archives', 0);
+    }
+
     public function test_kepala_cannot_archive(): void
     {
         $letter = $this->processableIncoming();
@@ -128,19 +144,19 @@ class ArchiveFlowTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_staf_archives_signed_outgoing(): void
+    public function test_staf_archives_issued_outgoing(): void
     {
         $letter = OutgoingLetter::factory()->create([
-            'status' => OutgoingLetter::STATUS_SIGNED,
+            'status' => OutgoingLetter::STATUS_ISSUED,
             'created_by' => $this->staf->id,
         ]);
         Sanctum::actingAs($this->staf);
 
-        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/archive", [])
+        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/archive", $this->retentionPayload())
             ->assertCreated()->assertJsonPath('data.phase', Archive::PHASE_ACTIVE);
         $this->assertSame(OutgoingLetter::STATUS_ARCHIVED, $letter->fresh()->status);
 
-        // Unsigned letters cannot be archived.
+        // Unissued letters cannot be archived.
         $draft = OutgoingLetter::factory()->create([
             'status' => OutgoingLetter::STATUS_DRAFT,
             'created_by' => $this->staf->id,
@@ -200,20 +216,60 @@ class ArchiveFlowTest extends TestCase
         $this->postJson("/api/v1/incoming-letters/{$letter->id}/archive", [
             'category_id' => $m['category']->id,
             'classification_code_id' => $m['classification']->id,
+            'retention_id' => $m['retention']->id,
         ])->assertCreated();
 
         $outgoing = OutgoingLetter::factory()->create([
-            'status' => OutgoingLetter::STATUS_SIGNED,
+            'status' => OutgoingLetter::STATUS_ISSUED,
             'subject' => 'ArsipKeluarUnik',
             'created_by' => $this->staf->id,
         ]);
-        $this->postJson("/api/v1/outgoing-letters/{$outgoing->id}/archive", [])->assertCreated();
+        $this->postJson("/api/v1/outgoing-letters/{$outgoing->id}/archive", $this->retentionPayload())->assertCreated();
 
         $this->getJson('/api/v1/archives?type=outgoing')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/v1/archives?type=incoming')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/v1/archives?search=ArsipKeluarUnik')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson("/api/v1/archives?category_id={$m['category']->id}")->assertOk()->assertJsonCount(1, 'data');
         $this->getJson("/api/v1/archives?classification_code_id={$m['classification']->id}")->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_year_filter_matches_incoming_and_outgoing_numbering_years(): void
+    {
+        Sanctum::actingAs($this->staf);
+
+        foreach ([2026, 2027] as $year) {
+            $incoming = $this->processableIncoming();
+            $incoming->forceFill(['agenda_year' => $year])->save();
+            $this->postJson("/api/v1/incoming-letters/{$incoming->id}/archive", $this->retentionPayload())->assertCreated();
+
+            $outgoing = OutgoingLetter::factory()->create([
+                'status' => OutgoingLetter::STATUS_ISSUED,
+                'official_year' => $year,
+                'issued_at' => now()->setYear($year),
+                'created_by' => $this->staf->id,
+            ]);
+            $this->postJson("/api/v1/outgoing-letters/{$outgoing->id}/archive", $this->retentionPayload())->assertCreated();
+        }
+
+        $legacyIncoming = $this->processableIncoming();
+        $legacyIncoming->forceFill([
+            'agenda_year' => null,
+            'letter_date' => '2025-04-10',
+        ])->save();
+        $this->postJson("/api/v1/incoming-letters/{$legacyIncoming->id}/archive", $this->retentionPayload())->assertCreated();
+
+        $legacyOutgoing = OutgoingLetter::factory()->create([
+            'status' => OutgoingLetter::STATUS_ISSUED,
+            'official_year' => null,
+            'issued_at' => '2025-05-10 09:00:00',
+            'created_by' => $this->staf->id,
+        ]);
+        $this->postJson("/api/v1/outgoing-letters/{$legacyOutgoing->id}/archive", $this->retentionPayload())->assertCreated();
+
+        $this->getJson('/api/v1/archives?year=2026')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/archives?year=2027')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/archives?year=2025')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/v1/archives')->assertOk()->assertJsonCount(6, 'data');
     }
 
     public function test_kepala_archive_visibility_is_scoped(): void
@@ -233,7 +289,7 @@ class ArchiveFlowTest extends TestCase
         $this->postJson("/api/v1/incoming-letters/{$mine->id}/archive", [
             'retention_id' => $m['retention']->id,
         ])->assertCreated();
-        $this->postJson("/api/v1/incoming-letters/{$other->id}/archive", [])->assertCreated();
+        $this->postJson("/api/v1/incoming-letters/{$other->id}/archive", $this->retentionPayload())->assertCreated();
 
         Sanctum::actingAs($this->kepala);
         $list = $this->getJson('/api/v1/archives')->assertOk();

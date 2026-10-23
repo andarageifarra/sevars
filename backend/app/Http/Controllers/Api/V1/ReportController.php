@@ -12,9 +12,12 @@ use App\Models\OutgoingLetterApproval;
 use App\Models\Signature;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
 {
@@ -77,7 +80,78 @@ class ReportController extends Controller
         }
 
         return response()->json([
-            'data' => ['labels' => $labels, 'series' => $series],
+            'data' => [
+                'labels' => $labels,
+                'month_keys' => array_map(fn (Carbon $month) => $month->format('Y-m'), $buckets),
+                'series' => $series,
+            ],
+        ]);
+    }
+
+    public function monthDetails(Request $request): JsonResponse
+    {
+        Gate::authorize('viewAny', IncomingLetter::class);
+        $validated = $request->validate([
+            'month' => ['required', 'date_format:Y-m'],
+            'type' => ['required', Rule::in(['incoming', 'outgoing'])],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
+        $month = Carbon::createFromFormat('Y-m', $validated['month'])->startOfMonth();
+        $dateRange = [$month->copy()->startOfMonth(), $month->copy()->endOfMonth()];
+        $user = $request->user();
+
+        if ($validated['type'] === 'incoming') {
+            $query = IncomingLetter::query()
+                ->visibleTo($user)
+                ->with(['classificationCode:id,code,title', 'archive.category:id,name', 'archive.classificationCode:id,code,title'])
+                ->whereBetween('created_at', $dateRange)
+                ->orderByDesc('created_at');
+            $items = $query->paginate((int) ($validated['per_page'] ?? 20))->through(fn (IncomingLetter $letter) => [
+                'id' => $letter->id,
+                'type' => 'incoming',
+                'registration_number' => $letter->registration_number,
+                'letter_number' => $letter->letter_number,
+                'subject' => $letter->subject,
+                'recorded_at' => $letter->created_at?->toIso8601String(),
+                'document_date' => $letter->received_date?->toDateString(),
+                'classification' => $letter->archive?->classificationCode?->code
+                    ? $letter->archive->classificationCode->code.' — '.$letter->archive->classificationCode->title
+                    : ($letter->classificationCode?->code
+                        ? $letter->classificationCode->code.' — '.$letter->classificationCode->title
+                        : 'Tanpa klasifikasi'),
+                'category' => $letter->archive?->category?->name ?? 'Belum diarsipkan',
+                'status' => $letter->status,
+            ]);
+        } else {
+            Gate::authorize('viewAny', OutgoingLetter::class);
+            $query = OutgoingLetter::query()
+                ->visibleTo($user)
+                ->with(['classificationCode:id,code,title', 'archive.category:id,name', 'archive.classificationCode:id,code,title'])
+                ->whereBetween('created_at', $dateRange)
+                ->orderByDesc('created_at');
+            $items = $query->paginate((int) ($validated['per_page'] ?? 20))->through(fn (OutgoingLetter $letter) => [
+                'id' => $letter->id,
+                'type' => 'outgoing',
+                'registration_number' => $letter->registration_number,
+                'letter_number' => $letter->letter_number,
+                'subject' => $letter->subject,
+                'recorded_at' => $letter->created_at?->toIso8601String(),
+                'document_date' => $letter->issued_at?->toDateString(),
+                'classification' => $letter->archive?->classificationCode?->code
+                    ? $letter->archive->classificationCode->code.' — '.$letter->archive->classificationCode->title
+                    : ($letter->classificationCode?->code
+                        ? $letter->classificationCode->code.' — '.$letter->classificationCode->title
+                        : 'Tanpa klasifikasi'),
+                'category' => $letter->archive?->category?->name ?? 'Belum diarsipkan',
+                'status' => $letter->status,
+            ]);
+        }
+
+        return response()->json([
+            'data' => $items,
+            'month' => $validated['month'],
+            'type' => $validated['type'],
         ]);
     }
 
@@ -95,6 +169,7 @@ class ReportController extends Controller
                 'by_role' => [
                     'admin' => User::whereHas('role', fn ($q) => $q->where('slug', 'admin'))->count(),
                     'staf_tu' => User::whereHas('role', fn ($q) => $q->where('slug', 'staf_tu'))->count(),
+                    'kepala_tu' => User::whereHas('role', fn ($q) => $q->where('slug', 'kepala_tu'))->count(),
                     'kepala_sekolah' => User::whereHas('role', fn ($q) => $q->where('slug', 'kepala_sekolah'))->count(),
                 ],
             ],
@@ -106,6 +181,7 @@ class ReportController extends Controller
                 'active' => LetterTemplate::where('status', LetterTemplate::STATUS_ACTIVE)->count(),
             ],
             'archives' => $this->archivePhases(),
+            'archive_breakdown' => $this->archiveBreakdown(),
             'signatures' => [
                 'pending' => Signature::where('status', Signature::STATUS_PENDING)->count(),
                 'signed' => Signature::where('status', Signature::STATUS_SIGNED)->count(),
@@ -127,12 +203,23 @@ class ReportController extends Controller
             ),
             'dispositions_assigned_to_me' => Disposition::where('to_user_id', $user->id)
                 ->where('status', Disposition::STATUS_PENDING)->count(),
+            'dispositions_active' => Disposition::where('to_user_id', $user->id)
+                ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])->count(),
+            'deadlines_approaching' => Disposition::where('to_user_id', $user->id)
+                ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+                ->whereNotNull('due_at')
+                ->whereBetween('due_at', [now(), now()->addDays(3)])->count(),
+            'deadlines_overdue' => Disposition::where('to_user_id', $user->id)
+                ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+                ->whereNotNull('due_at')
+                ->where('due_at', '<', now())->count(),
             'my_pending_signatures' => Signature::where('signer_id', $user->id)
                 ->where('status', Signature::STATUS_PENDING)->count(),
             'templates' => [
                 'active' => LetterTemplate::where('status', LetterTemplate::STATUS_ACTIVE)->count(),
             ],
             'archives' => $this->archivePhases(),
+            'archive_breakdown' => $this->archiveBreakdown(),
         ];
     }
 
@@ -169,7 +256,7 @@ class ReportController extends Controller
      * @param  string[]  $statuses
      * @return array<string, mixed>
      */
-    private function statusCounts(\Illuminate\Database\Eloquent\Builder $query, array $statuses): array
+    private function statusCounts(Builder $query, array $statuses): array
     {
         $counts = ['total' => (clone $query)->count()];
         foreach ($statuses as $status) {
@@ -192,10 +279,60 @@ class ReportController extends Controller
     }
 
     /**
+     * @return array<string, array{by_category: array<int, array{label: string, count: int}>, by_classification: array<int, array{label: string, count: int}>}>
+     */
+    private function archiveBreakdown(): array
+    {
+        $breakdown = [];
+
+        foreach ([
+            'incoming' => IncomingLetter::class,
+            'outgoing' => OutgoingLetter::class,
+        ] as $kind => $model) {
+            $categories = Archive::query()
+                ->where('archives.archivable_type', $model)
+                ->leftJoin('categories', 'categories.id', '=', 'archives.category_id')
+                ->selectRaw('categories.name as label, COUNT(archives.id) as count')
+                ->groupBy('categories.id', 'categories.name')
+                ->orderBy('categories.name')
+                ->get()
+                ->map(fn ($row) => [
+                    'label' => $row->label ?? 'Tanpa kategori',
+                    'count' => (int) $row->count,
+                ])
+                ->values()
+                ->all();
+
+            $classifications = Archive::query()
+                ->where('archives.archivable_type', $model)
+                ->leftJoin('classification_codes', 'classification_codes.id', '=', 'archives.classification_code_id')
+                ->selectRaw('classification_codes.code, classification_codes.title, COUNT(archives.id) as count')
+                ->groupBy('classification_codes.id', 'classification_codes.code', 'classification_codes.title')
+                ->orderBy('classification_codes.code')
+                ->get()
+                ->map(fn ($row) => [
+                    'label' => $row->code !== null
+                        ? "{$row->code} — {$row->title}"
+                        : 'Tanpa klasifikasi',
+                    'count' => (int) $row->count,
+                ])
+                ->values()
+                ->all();
+
+            $breakdown[$kind] = [
+                'by_category' => $categories,
+                'by_classification' => $classifications,
+            ];
+        }
+
+        return $breakdown;
+    }
+
+    /**
      * @param  Carbon[]  $buckets
      * @return array<string, mixed>
      */
-    private function monthlySeries(string $label, \Illuminate\Database\Eloquent\Builder $query, array $buckets): array
+    private function monthlySeries(string $label, Builder $query, array $buckets): array
     {
         $data = [];
         foreach ($buckets as $month) {
@@ -205,6 +342,6 @@ class ReportController extends Controller
                 ->count();
         }
 
-        return ['key' => \Illuminate\Support\Str::slug($label), 'label' => $label, 'data' => $data];
+        return ['key' => Str::slug($label), 'label' => $label, 'data' => $data];
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Disposition;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateDispositionRequest extends FormRequest
 {
@@ -22,7 +23,9 @@ class UpdateDispositionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'instruction' => ['required', 'string', 'max:2000'],
+            'instruction' => ['required', 'string', Rule::in(Disposition::allowedInstructions())],
+            'instruction_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'due_at' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }
 }

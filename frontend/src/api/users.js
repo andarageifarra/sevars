@@ -13,11 +13,29 @@ export function rejectUser(id) {
 }
 
 export function createUser(payload) {
-  return client.post('/users', payload)
+  return client.post('/users', payload, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
 }
 
 export function updateUser(id, payload) {
   return client.patch(`/users/${id}`, payload)
+}
+
+export function uploadProfilePhoto(id, photo) {
+  const form = new FormData()
+  form.append('photo', photo)
+  return client.post(`/users/${id}/profile-photo`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+}
+
+export function uploadSignatureImage(id, signatureImage) {
+  const form = new FormData()
+  form.append('signature_image', signatureImage)
+  return client.post(`/users/${id}/signature-image`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+}
+
+export function deleteProfilePhoto(id) {
+  return client.delete(`/users/${id}/profile-photo`)
 }
 
 export function deleteUser(id) {

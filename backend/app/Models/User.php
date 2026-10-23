@@ -50,6 +50,7 @@ class User extends Authenticatable
         'nip',
         'position',
         'phone',
+        'profile_photo_path',
         'status',
     ];
 
@@ -101,6 +102,16 @@ class User extends Authenticatable
     public function approvedUsers(): HasMany
     {
         return $this->hasMany(User::class, 'approved_by');
+    }
+
+    /**
+     * In-app notifications stored for this user.
+     *
+     * @return HasMany<UserNotification, $this>
+     */
+    public function userNotifications(): HasMany
+    {
+        return $this->hasMany(UserNotification::class);
     }
 
     public function hasRole(string ...$slugs): bool

@@ -6,6 +6,7 @@ use App\Models\Disposition;
 use App\Models\IncomingLetter;
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreDispositionRequest extends FormRequest
 {
@@ -38,7 +39,10 @@ class StoreDispositionRequest extends FormRequest
                     }
                 },
             ],
-            'instruction' => ['required', 'string', 'max:2000'],
+            'instruction' => ['required', 'string', Rule::in(Disposition::allowedInstructions())],
+            'instruction_note' => ['nullable', 'string', 'max:2000'],
+            'target_unit' => ['required', 'string', Rule::in(array_keys(Disposition::allowedTargetUnits()))],
+            'due_at' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }
 }

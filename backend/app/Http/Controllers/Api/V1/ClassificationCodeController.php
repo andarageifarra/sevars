@@ -18,7 +18,8 @@ class ClassificationCodeController extends Controller
     {
         Gate::authorize('viewAny', ClassificationCode::class);
 
-        $query = ClassificationCode::withCount(['archives', 'retentions']);
+        $query = ClassificationCode::with(['parent:id,code,title'])
+            ->withCount(['archives', 'retentions']);
 
         if ($request->filled('search')) {
             $search = '%'.$request->string('search')->toString().'%';
@@ -29,12 +30,15 @@ class ClassificationCodeController extends Controller
 
         $query->orderBy('code');
 
-        return ClassificationCodeResource::collection($query->paginate(15))->response();
+        $perPage = min(max($request->integer('per_page', 15), 1), 100);
+
+        return ClassificationCodeResource::collection($query->paginate($perPage))->response();
     }
 
     public function store(StoreClassificationCodeRequest $request): JsonResponse
     {
         $code = ClassificationCode::create($request->validated());
+        $code->load('parent:id,code,title');
 
         ActivityLogger::log('classifications.create', $code, "Klasifikasi {$code->code} dibuat.");
 
@@ -47,7 +51,8 @@ class ClassificationCodeController extends Controller
     public function show(ClassificationCode $classification_code): JsonResponse
     {
         Gate::authorize('view', ClassificationCode::class);
-        $classification_code->loadCount(['archives', 'retentions']);
+        $classification_code->load(['parent:id,code,title'])
+            ->loadCount(['archives', 'retentions']);
 
         return response()->json([
             'data' => new ClassificationCodeResource($classification_code),
@@ -57,6 +62,7 @@ class ClassificationCodeController extends Controller
     public function update(UpdateClassificationCodeRequest $request, ClassificationCode $classification_code): JsonResponse
     {
         $classification_code->update($request->validated());
+        $classification_code->load('parent:id,code,title');
 
         ActivityLogger::log('classifications.update', $classification_code, "Klasifikasi {$classification_code->code} diperbarui.");
 

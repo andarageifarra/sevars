@@ -6,6 +6,7 @@ use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreOutgoingLetterRequest extends FormRequest
 {
@@ -23,8 +24,10 @@ class StoreOutgoingLetterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'registration_number' => ['required', 'string', 'max:64', 'unique:outgoing_letters,registration_number'],
+            'registration_number' => ['sometimes', 'string', 'max:64'],
             'subject' => ['required', 'string', 'max:255'],
+            'classification_code_id' => ['required', 'integer', 'exists:classification_codes,id'],
+            'security_classification' => ['sometimes', 'string', Rule::in(['B', 'T', 'R', 'SR'])],
             'template_id' => [
                 'nullable',
                 'integer',
@@ -33,13 +36,23 @@ class StoreOutgoingLetterRequest extends FormRequest
             'placeholder_values' => ['sometimes', 'nullable', 'array'],
             'placeholder_values.*' => ['nullable', 'string', 'max:2000'],
             'content' => ['required_without:template_id', 'nullable', 'string', 'max:100000'],
+            'introductory_text' => ['nullable', 'string', 'max:10000'],
+            'closing_text' => ['nullable', 'string', 'max:10000'],
             'priority' => ['sometimes', 'string', Rule::in(['normal', 'important', 'urgent'])],
+            'recipient_name' => ['nullable', 'string', 'max:255'],
+            'recipient_position' => ['nullable', 'string', 'max:255'],
+            'recipient_institution' => ['nullable', 'string', 'max:255'],
+            'recipient_address' => ['nullable', 'string', 'max:2000'],
+            'recipient_alignment' => ['sometimes', 'string', Rule::in(['left', 'right'])],
+            'attachment_note' => ['nullable', 'string', 'max:255'],
+            'attachments' => ['sometimes', 'array', 'max:10'],
+            'attachments.*' => ['file', 'mimes:pdf,docx,jpg,jpeg,png', 'max:10240'],
         ];
     }
 
-    public function withValidator(\Illuminate\Validation\Validator $validator): void
+    public function withValidator(Validator $validator): void
     {
-        $validator->after(function (\Illuminate\Validation\Validator $validator): void {
+        $validator->after(function (Validator $validator): void {
             if (! $this->filled('template_id') || ! is_array($this->input('placeholder_values'))) {
                 return;
             }

@@ -6,6 +6,8 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -21,6 +23,7 @@ class UserApprovalTest extends TestCase
     {
         parent::setUp();
         $this->seed(RoleSeeder::class);
+        Storage::fake('public');
 
         $this->admin = $this->makeUser(Role::ADMIN, 'admin@example.com');
         $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
@@ -42,7 +45,7 @@ class UserApprovalTest extends TestCase
         $this->getJson('/api/v1/roles')->assertUnauthorized();
 
         Sanctum::actingAs($this->staf);
-        $this->getJson('/api/v1/roles')->assertOk()->assertJsonCount(3, 'data');
+        $this->getJson('/api/v1/roles')->assertOk()->assertJsonCount(4, 'data');
     }
 
     public function test_non_admin_cannot_list_users(): void
@@ -166,14 +169,15 @@ class UserApprovalTest extends TestCase
         Sanctum::actingAs($this->admin);
         $kepalaRoleId = Role::where('slug', Role::KEPALA_SEKOLAH)->value('id');
 
-        $this->postJson('/api/v1/users', [
+        $this->post('/api/v1/users', [
             'name' => 'Kepala Sekolah',
             'email' => 'kepala@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'role_id' => $kepalaRoleId,
             'position' => 'Kepala Sekolah',
-        ])->assertCreated()->assertJsonPath('data.status', User::STATUS_ACTIVE);
+            'signature_image' => UploadedFile::fake()->image('signature.png'),
+        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.status', User::STATUS_ACTIVE);
 
         $this->postJson('/api/v1/login', [
             'email' => 'kepala@example.com',

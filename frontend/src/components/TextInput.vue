@@ -7,6 +7,7 @@ const props = defineProps({
   hint: { type: String, default: '' },
   error: { type: String, default: '' },
   type: { type: String, default: 'text' },
+  min: { type: String, default: undefined },
   placeholder: { type: String, default: '' },
   required: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
@@ -34,6 +35,7 @@ const describedBy = computed(() => {
       :id="fieldId"
       :value="modelValue"
       :type="type"
+      :min="min"
       :placeholder="placeholder"
       :required="required"
       :disabled="disabled"
@@ -51,23 +53,28 @@ const describedBy = computed(() => {
 </template>
 
 <style scoped>
-.sev-field { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
-.sev-field__label { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-primary); }
+.sev-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.sev-field__label {
+  font-size: 0.6875rem; font-weight: var(--font-bold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  color: var(--text-muted);
+}
 .sev-field__required { color: var(--danger); }
 .sev-field__control {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
+  font-weight: var(--font-medium);
   color: var(--text-primary);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.5625rem 0.75rem;
-  min-height: 2.5rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-doc);
+  padding: 0.5rem 0.75rem;
+  min-height: 2.375rem;
   width: 100%;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
-.sev-field__control::placeholder { color: var(--text-muted); }
-.sev-field__control:hover:not(:disabled) { border-color: var(--text-muted); }
+.sev-field__control::placeholder { color: var(--text-muted); font-weight: var(--font-regular); }
+.sev-field__control:hover:not(:disabled) { border-color: var(--ink); }
 .sev-field__control:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 .sev-field__control:disabled { background: var(--surface-muted); color: var(--text-muted); cursor: not-allowed; }
 .sev-field__control.has-error { border-color: var(--danger); }

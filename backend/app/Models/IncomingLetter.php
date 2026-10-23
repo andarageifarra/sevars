@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use Database\Factories\IncomingLetterFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 class IncomingLetter extends Model
 {
@@ -16,9 +18,13 @@ class IncomingLetter extends Model
     // Lifecycle: Pencatatan → Disposisi → Proses → (Arsip, later phase).
     public const STATUS_REGISTERED = 'registered';
 
+    public const STATUS_VERIFIED = 'verified';
+
     public const STATUS_DISPOSED = 'disposed';
 
     public const STATUS_IN_PROGRESS = 'in_progress';
+
+    public const STATUS_COMPLETED = 'completed';
 
     public const STATUS_ARCHIVED = 'archived';
 
@@ -35,8 +41,10 @@ class IncomingLetter extends Model
     {
         return [
             self::STATUS_REGISTERED,
+            self::STATUS_VERIFIED,
             self::STATUS_DISPOSED,
             self::STATUS_IN_PROGRESS,
+            self::STATUS_COMPLETED,
             self::STATUS_ARCHIVED,
         ];
     }
@@ -60,6 +68,9 @@ class IncomingLetter extends Model
      */
     protected $fillable = [
         'registration_number',
+        'agenda_sequence',
+        'agenda_year',
+        'classification_code_id',
         'letter_number',
         'letter_date',
         'received_date',
@@ -67,6 +78,7 @@ class IncomingLetter extends Model
         'subject',
         'description',
         'priority',
+        'letter_nature',
     ];
 
     /**
@@ -77,6 +89,9 @@ class IncomingLetter extends Model
         return [
             'letter_date' => 'date',
             'received_date' => 'date',
+            'agenda_sequence' => 'integer',
+            'agenda_year' => 'integer',
+            'verified_at' => 'datetime',
         ];
     }
 
@@ -86,6 +101,14 @@ class IncomingLetter extends Model
     public function dispositions(): HasMany
     {
         return $this->hasMany(Disposition::class)->orderByDesc('id');
+    }
+
+    /**
+     * @return BelongsTo<ClassificationCode, $this>
+     */
+    public function classificationCode(): BelongsTo
+    {
+        return $this->belongsTo(ClassificationCode::class);
     }
 
     /**
@@ -99,9 +122,9 @@ class IncomingLetter extends Model
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Relations\MorphOne<Archive, $this>
+     * @return MorphOne<Archive, $this>
      */
-    public function archive(): \Illuminate\Database\Eloquent\Relations\MorphOne
+    public function archive(): MorphOne
     {
         return $this->morphOne(Archive::class, 'archivable');
     }
@@ -115,17 +138,30 @@ class IncomingLetter extends Model
     }
 
     /**
-     * Role visibility shared by listings, reports, and exports.
-     * Kepala Sekolah only sees letters carrying a disposition
-     * addressed to them.
+     * @return BelongsTo<User, $this>
      */
-    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, \App\Models\User $user): void
+    public function verifier(): BelongsTo
     {
-        if ($user->hasRole('admin', 'staf_tu')) {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    /**
+     * Role visibility shared by listings, reports, and exports.
+     * Kepala Sekolah sees verified letters awaiting their disposition,
+     * plus letters they have sent or received through the disposition flow.
+     */
+    public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        if ($user->hasRole('admin', 'staf_tu', 'kepala_tu')) {
             return;
         }
 
-        $query->whereHas('dispositions', fn ($q) => $q->where('to_user_id', $user->id));
+        $query->where(function (Builder $visible) use ($user): void {
+            $visible->where('status', self::STATUS_VERIFIED)
+                ->orWhereHas('dispositions', fn ($q) => $q
+                    ->where('to_user_id', $user->id)
+                    ->orWhere('from_user_id', $user->id));
+        });
     }
 
     public function hasFile(): bool

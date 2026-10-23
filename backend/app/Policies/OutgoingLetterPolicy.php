@@ -69,12 +69,12 @@ class OutgoingLetterPolicy
     }
 
     /**
-     * Peer review by Admin or Staf TU — never by the drafter,
+     * Peer review by Staf TU — never by the drafter,
      * only while the letter awaits review.
      */
     public function review(User $user, OutgoingLetter $letter): bool
     {
-        return $user->hasRole('admin', 'staf_tu')
+        return $user->hasRole('staf_tu')
             && $letter->status === OutgoingLetter::STATUS_IN_REVIEW
             && $letter->created_by !== $user->id;
     }
@@ -85,8 +85,7 @@ class OutgoingLetterPolicy
      */
     public function approve(User $user, OutgoingLetter $letter): bool
     {
-        return $user->hasRole('kepala_sekolah')
-            && $letter->status === OutgoingLetter::STATUS_REVIEWED;
+        return false;
     }
 
     /**
@@ -105,7 +104,14 @@ class OutgoingLetterPolicy
     public function issue(User $user, OutgoingLetter $letter): bool
     {
         return $user->hasRole('staf_tu')
-            && $letter->status === OutgoingLetter::STATUS_APPROVED;
+            && $letter->status === OutgoingLetter::STATUS_SIGNED;
+    }
+
+    /** Kepala Sekolah confirms the electronic signature with their password. */
+    public function tte(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('kepala_sekolah')
+            && in_array($letter->status, [OutgoingLetter::STATUS_REVIEWED, OutgoingLetter::STATUS_APPROVED], true);
     }
 
     /**
@@ -114,9 +120,7 @@ class OutgoingLetterPolicy
      */
     public function initiateSigning(User $user, OutgoingLetter $letter): bool
     {
-        return $user->hasRole('staf_tu')
-            && $letter->status === OutgoingLetter::STATUS_ISSUED
-            && ! $letter->signatures()->exists();
+        return false;
     }
 
     /**
@@ -126,6 +130,14 @@ class OutgoingLetterPolicy
     public function archive(User $user, OutgoingLetter $letter): bool
     {
         return $user->hasRole('staf_tu')
-            && $letter->status === OutgoingLetter::STATUS_SIGNED;
+            && $letter->status === OutgoingLetter::STATUS_ISSUED
+            && $letter->archive()->doesntExist();
+    }
+
+    public function uploadSignedDocument(User $user, OutgoingLetter $letter): bool
+    {
+        return $user->hasRole('staf_tu')
+            && $letter->status === OutgoingLetter::STATUS_APPROVED
+            && $letter->signature_type === 'wet';
     }
 }

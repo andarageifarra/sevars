@@ -1,5 +1,5 @@
 <script setup>
-import { Archive as ArchiveIcon, Download, Eye, Pencil, Plus, Trash2, Undo2 } from 'lucide-vue-next'
+import { Archive as ArchiveIcon, ArrowLeft, Check, Download, Forward, Pencil, Plus, Trash2, Undo2 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
@@ -8,10 +8,12 @@ import {
   deleteDisposition,
   deleteLetter,
   downloadLetterFile,
+  forwardDisposition,
   getLetter,
   listRecipients,
   respondDisposition,
   updateDisposition,
+  verifyIncomingLetter,
 } from '@/api/letters'
 import AppButton from '@/components/AppButton.vue'
 import AppSelect from '@/components/AppSelect.vue'
@@ -19,11 +21,12 @@ import AppSkeleton from '@/components/AppSkeleton.vue'
 import AppTextarea from '@/components/AppTextarea.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
-import DocumentPreview from '@/components/DocumentPreview.vue'
+import DocumentTrail from '@/components/DocumentTrail.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconButton from '@/components/IconButton.vue'
-import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import TextInput from '@/components/TextInput.vue'
+import { INCOMING_TRAIL_STEPS, incomingTrailIndex } from '@/components/trails'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import ArchiveLetterModal from '@/views/archive/ArchiveLetterModal.vue'
@@ -39,11 +42,18 @@ const letter = ref(null)
 const loading = ref(true)
 const loadError = ref('')
 
-const canManage = computed(() => auth.hasRole('staf_tu'))
+const isArchived = computed(() => letter.value?.status === 'archived')
+const canManage = computed(() => auth.hasRole('staf_tu') && !isArchived.value)
+const canVerify = computed(() => auth.hasRole('kepala_tu') && letter.value?.status === 'registered')
+const canCreateDisposition = computed(
+  () => auth.hasRole('kepala_sekolah')
+    && ['verified', 'disposed', 'in_progress'].includes(letter.value?.status)
+    && !isArchived.value,
+)
 const myId = computed(() => auth.user?.id ?? null)
 const canArchive = computed(
   () => canManage.value
-    && ['disposed', 'in_progress'].includes(letter.value?.status)
+    && ['disposed', 'in_progress', 'completed'].includes(letter.value?.status)
     && !letter.value?.archive,
 )
 
@@ -69,11 +79,45 @@ async function handleArchive(payload) {
 
 const previewUrl = ref('')
 const previewLoading = ref(false)
+const previewFailed = ref(false)
+
+const isPdf = computed(() => letter.value?.file?.mime === 'application/pdf')
 
 const recipients = ref([])
-const createModal = ref({ open: false, to_user_id: '', instruction: '', errors: {}, saving: false })
+const targetUnitOptions = [
+  { value: 'wmm', label: 'WMM' },
+  { value: 'kesiswaan', label: 'Kesiswaan' },
+  { value: 'kurikulum', label: 'Kurikulum' },
+  { value: 'sarana_prasarana', label: 'Sarana Prasarana' },
+  { value: 'hubin_humas', label: 'Hubin/Humas' },
+  { value: 'kepala_tu', label: 'Kepala TU' },
+  { value: 'bp_bk', label: 'BP/BK' },
+  { value: 'ketua_program', label: 'Ketua Program' },
+]
+const instructionOptions = [
+  { value: 'Proses lebih lanjut', label: 'Proses lebih lanjut' },
+  { value: 'Koordinasi/Konfirmasikan', label: 'Koordinasi/Konfirmasikan' },
+  { value: 'Masuk ke arsip', label: 'Masuk ke arsip' },
+  { value: 'Diskusikan dengan Kepala Sekolah', label: 'Diskusikan dengan Kepala Sekolah' },
+  { value: 'Berikan surat jawaban', label: 'Berikan surat jawaban' },
+]
+const letterNature = {
+  very_urgent: 'Sangat Segera',
+  urgent: 'Segera',
+  confidential: 'Rahasia',
+}
+const createModal = ref({
+  open: false,
+  to_user_id: '',
+  target_unit: '',
+  instruction: '',
+  instruction_note: '',
+  due_at: '',
+  errors: {},
+  saving: false,
+})
 const respondModal = ref({ open: false, target: null, status: 'in_progress', note: '', errors: {}, saving: false })
-const editModal = ref({ open: false, target: null, instruction: '', errors: {}, saving: false })
+const editModal = ref({ open: false, target: null, instruction: '', instruction_note: '', errors: {}, saving: false })
 const confirmDeleteLetter = ref({ open: false, loading: false })
 const confirmWithdraw = ref({ open: false, target: null, loading: false })
 
@@ -83,6 +127,7 @@ async function fetchLetter() {
   try {
     const { data } = await getLetter(route.params.id)
     letter.value = data.data
+    maybeAutoPreview()
   } catch (error) {
     const apiError = toApiError(error)
     loadError.value = apiError.status === 404 ? 'Data tidak ditemukan. Periksa kembali alamat.' : apiError.message
@@ -96,8 +141,56 @@ function fieldError(errors, key) {
   return Array.isArray(messages) ? messages[0] : messages ?? ''
 }
 
+function toDateTimeLocal(date) {
+  const pad = (value) => String(value).padStart(2, '0')
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+const minDeadline = toDateTimeLocal(new Date())
+
+function formatDateTimeId(iso) {
+  if (!iso) return '—'
+
+  return new Date(iso).toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function deadlineLabel(status) {
+  return {
+    none: 'Tanpa deadline',
+    on_time: 'Belum jatuh tempo',
+    approaching: 'Mendekati deadline',
+    overdue: 'Terlambat',
+    completed: 'Selesai',
+  }[status] ?? status
+}
+
+function deadlineTone(status) {
+  return {
+    on_time: 'info',
+    approaching: 'warning',
+    overdue: 'danger',
+    completed: 'success',
+  }[status] ?? 'neutral'
+}
+
 async function openCreate() {
-  createModal.value = { open: true, to_user_id: '', instruction: '', errors: {}, saving: false }
+  createModal.value = {
+    open: true,
+    to_user_id: '',
+    target_unit: '',
+    instruction: '',
+    instruction_note: '',
+    due_at: '',
+    errors: {},
+    saving: false,
+  }
   if (!recipients.value.length) {
     try {
       const { data } = await listRecipients()
@@ -112,9 +205,19 @@ async function handleCreate() {
   createModal.value.saving = true
   createModal.value.errors = {}
   try {
+    const dueAt = createModal.value.due_at
+    const parsedDueAt = dueAt ? new Date(dueAt) : null
+    if (parsedDueAt && Number.isNaN(parsedDueAt.getTime())) {
+      createModal.value.errors = { due_at: ['Masukkan deadline yang valid.'] }
+      return
+    }
+
     await createDisposition(letter.value.id, {
       to_user_id: Number(createModal.value.to_user_id),
+      target_unit: createModal.value.target_unit,
       instruction: createModal.value.instruction,
+      instruction_note: createModal.value.instruction_note || null,
+      due_at: parsedDueAt ? parsedDueAt.toISOString() : null,
     })
     toast.success('Disposisi dibuat.')
     createModal.value.open = false
@@ -153,14 +256,24 @@ async function handleRespond() {
 }
 
 function openEdit(target) {
-  editModal.value = { open: true, target, instruction: target.instruction, errors: {}, saving: false }
+  editModal.value = {
+    open: true,
+    target,
+    instruction: target.instruction,
+    instruction_note: target.instruction_note ?? '',
+    errors: {},
+    saving: false,
+  }
 }
 
 async function handleEdit() {
   editModal.value.saving = true
   editModal.value.errors = {}
   try {
-    await updateDisposition(editModal.value.target.id, { instruction: editModal.value.instruction })
+    await updateDisposition(editModal.value.target.id, {
+      instruction: editModal.value.instruction,
+      instruction_note: editModal.value.instruction_note || null,
+    })
     toast.success('Instruksi disposisi diperbarui.')
     editModal.value.open = false
     await fetchLetter()
@@ -170,6 +283,26 @@ async function handleEdit() {
     if (apiError.status !== 422) toast.error(apiError.message)
   } finally {
     editModal.value.saving = false
+  }
+}
+
+async function handleVerify() {
+  try {
+    await verifyIncomingLetter(letter.value.id)
+    toast.success('Surat diverifikasi dan diteruskan kepada Kepala Sekolah.')
+    await fetchLetter()
+  } catch (error) {
+    toast.error(toApiError(error).message)
+  }
+}
+
+async function handleForward(target) {
+  try {
+    await forwardDisposition(target.id)
+    toast.success('Disposisi diteruskan kepada unit terkait.')
+    await fetchLetter()
+  } catch (error) {
+    toast.error(toApiError(error).message)
   }
 }
 
@@ -217,16 +350,22 @@ async function handleDownload() {
 }
 
 async function handlePreview() {
-  if (previewUrl.value) return
+  if (previewUrl.value || previewLoading.value) return
   previewLoading.value = true
+  previewFailed.value = false
   try {
     const response = await downloadLetterFile(letter.value.id)
     previewUrl.value = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }))
   } catch {
+    previewFailed.value = true
     toast.error('Pratinjau tidak dapat dimuat.')
   } finally {
     previewLoading.value = false
   }
+}
+
+function maybeAutoPreview() {
+  if (isPdf.value && !previewUrl.value && !previewFailed.value) handlePreview()
 }
 
 onBeforeUnmount(() => {
@@ -237,159 +376,251 @@ onMounted(fetchLetter)
 watch(
   () => route.params.id,
   () => {
+    if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
     previewUrl.value = ''
+    previewFailed.value = false
     fetchLetter()
   },
 )
 </script>
 
 <template>
-  <div>
-    <PageHeader
-      :title="letter?.letter_number ?? 'Surat Masuk'"
-      description="Detail catatan surat, berkas, dan riwayat disposisi."
-      :breadcrumb="[
-        { label: 'SEVARS', to: '/app/dashboard' },
-        { label: 'Surat Masuk', to: '/app/surat-masuk' },
-        { label: 'Detail' },
-      ]"
-      back-to="/app/surat-masuk"
-    >
-      <template v-if="letter && canManage" #actions>
-        <AppButton variant="secondary" :to="`/app/surat-masuk/${letter.id}/ubah`">
-          <Pencil aria-hidden="true" /> Ubah
-        </AppButton>
-        <AppButton v-if="canArchive" variant="primary" @click="archiveModal.open = true">
-          <ArchiveIcon aria-hidden="true" /> Arsipkan
-        </AppButton>
-        <AppButton
-          v-if="letter.archive"
-          variant="ghost"
-          :to="`/app/arsip/${letter.archive.id}`"
-        >
-          Lihat arsip
-        </AppButton>
-        <AppButton variant="danger" @click="confirmDeleteLetter.open = true">
-          <Trash2 aria-hidden="true" /> Hapus
-        </AppButton>
-      </template>
-    </PageHeader>
-
-    <div v-if="loading" class="sev-card sev-loading" aria-label="Memuat detail surat">
+  <div class="sev-page">
+    <div v-if="loading" class="sev-loading" aria-label="Memuat detail surat">
       <AppSkeleton height="1.5rem" width="50%" />
       <AppSkeleton height="1rem" />
       <AppSkeleton height="8rem" />
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat data" :description="loadError">
         <template #action><AppButton variant="secondary" to="/app/surat-masuk">Kembali</AppButton></template>
       </EmptyState>
     </div>
 
     <template v-else-if="letter">
-      <div class="sev-detail-grid">
-        <!-- Metadata -->
-        <section class="sev-card sev-meta" aria-label="Metadata surat">
-          <div class="sev-meta__head">
-            <h2 class="sev-section-title">Informasi Surat</h2>
-            <div class="sev-meta__badges">
+      <nav class="ws-crumb" aria-label="Breadcrumb">
+        <IconButton label="Kembali ke Surat Masuk" @click="router.push('/app/surat-masuk')">
+          <ArrowLeft aria-hidden="true" />
+        </IconButton>
+        <router-link to="/app/surat-masuk">Surat Masuk</router-link>
+      </nav>
+
+      <header class="ws-context">
+        <div class="ws-context__main">
+          <h1 class="ws-title">{{ letter.subject }}</h1>
+          <p class="sev-doc-number ws-ref">{{ letter.letter_number }}</p>
+          <div class="ws-badges">
+            <StatusBadge :tone="LETTER_STATUS[letter.status]?.tone ?? 'neutral'">
+              {{ LETTER_STATUS[letter.status]?.label ?? letter.status }}
+            </StatusBadge>
+            <StatusBadge :tone="LETTER_PRIORITY[letter.priority]?.tone ?? 'neutral'">
+              {{ LETTER_PRIORITY[letter.priority]?.label ?? letter.priority }}
+            </StatusBadge>
+            <StatusBadge v-if="letter.letter_nature" tone="warning">
+              {{ letterNature[letter.letter_nature] ?? letter.letter_nature }}
+            </StatusBadge>
+            <span v-if="letter.archive" class="ws-archived-flag">Tersimpan di arsip</span>
+          </div>
+        </div>
+        <section class="ws-context__facts" aria-label="Ringkasan surat">
+          <div class="ws-context__fact">
+            <span class="sev-meta-label">No. Registrasi</span>
+            <strong class="sev-doc-number">{{ letter.registration_number }}</strong>
+          </div>
+          <div class="ws-context__fact">
+            <span class="sev-meta-label">Pengirim</span>
+            <strong>{{ letter.sender }}</strong>
+          </div>
+          <div class="ws-context__fact">
+            <span class="sev-meta-label">Tanggal Surat</span>
+            <strong>{{ formatDateId(letter.letter_date) }}</strong>
+          </div>
+          <div class="ws-context__fact">
+            <span class="sev-meta-label">Diterima</span>
+            <strong>{{ formatDateId(letter.received_date) }}</strong>
+          </div>
+        </section>
+      </header>
+
+      <div class="ws-trail">
+        <DocumentTrail
+          :steps="INCOMING_TRAIL_STEPS"
+          :active="incomingTrailIndex(letter.status)"
+          compact
+          label="Alur surat masuk"
+        />
+      </div>
+
+      <div class="ws-cols">
+        <!-- Document -->
+        <article class="ws-main sev-doc-frame" aria-label="Dokumen surat">
+          <div class="sev-doc-frame__head">
+            <span class="ws-file-kicker">Berkas surat · {{ letter.file?.name ?? 'tanpa lampiran' }}</span>
+            <AppButton v-if="letter.file" variant="ghost" size="sm" @click="handleDownload">
+              <Download aria-hidden="true" /> Unduh
+            </AppButton>
+          </div>
+          <template v-if="isPdf">
+            <div v-if="previewLoading && !previewUrl" class="ws-preview__loading">
+              <AppSkeleton height="1rem" width="40%" />
+              <AppSkeleton height="24rem" />
+            </div>
+            <iframe
+              v-else-if="previewUrl"
+              :src="previewUrl"
+              class="ws-preview__frame"
+              title="Pratinjau dokumen surat"
+            />
+            <div v-else class="ws-preview__fallback">
+              <EmptyState
+                title="Pratinjau tidak tersedia"
+                description="Berkas tidak dapat ditampilkan di peramban."
+              >
+                <template #action>
+                  <AppButton variant="secondary" size="sm" @click="handleDownload">
+                    <Download aria-hidden="true" /> Unduh berkas
+                  </AppButton>
+                </template>
+              </EmptyState>
+            </div>
+          </template>
+          <div v-else-if="letter.file" class="ws-filebox">
+            <div class="ws-filebox__info">
+              <strong>{{ letter.file.name }}</strong>
+              <small>{{ letter.file.mime }} · pratinjau langsung hanya untuk PDF</small>
+            </div>
+            <AppButton variant="secondary" size="sm" @click="handleDownload">
+              <Download aria-hidden="true" /> Unduh
+            </AppButton>
+          </div>
+          <div v-else class="ws-nofile">
+            <EmptyState title="Tanpa berkas" description="Surat ini dicatat tanpa berkas lampiran." />
+          </div>
+        </article>
+
+        <!-- Side -->
+        <div class="ws-side">
+          <section class="ws-meta" aria-label="Informasi dokumen">
+            <div v-if="letter.description" class="ws-meta__row">
+              <p class="sev-meta-label">Keterangan</p>
+              <p class="sev-meta-value">{{ letter.description }}</p>
+            </div>
+            <div class="ws-meta__row ws-meta__row--inline">
+              <p class="sev-meta-label">Status</p>
               <StatusBadge :tone="LETTER_STATUS[letter.status]?.tone ?? 'neutral'">
                 {{ LETTER_STATUS[letter.status]?.label ?? letter.status }}
               </StatusBadge>
+            </div>
+            <div class="ws-meta__row ws-meta__row--inline">
+              <p class="sev-meta-label">Prioritas</p>
               <StatusBadge :tone="LETTER_PRIORITY[letter.priority]?.tone ?? 'neutral'">
                 {{ LETTER_PRIORITY[letter.priority]?.label ?? letter.priority }}
               </StatusBadge>
             </div>
-          </div>
-          <dl class="sev-meta__list">
-            <div><dt>No. Registrasi</dt><dd>{{ letter.registration_number }}</dd></div>
-            <div><dt>No. Surat</dt><dd>{{ letter.letter_number }}</dd></div>
-            <div><dt>Tanggal Surat</dt><dd>{{ formatDateId(letter.letter_date) }}</dd></div>
-            <div><dt>Tanggal Diterima</dt><dd>{{ formatDateId(letter.received_date) }}</dd></div>
-            <div><dt>Pengirim</dt><dd>{{ letter.sender }}</dd></div>
-            <div><dt>Perihal</dt><dd>{{ letter.subject }}</dd></div>
-            <div v-if="letter.description"><dt>Keterangan</dt><dd>{{ letter.description }}</dd></div>
-            <div><dt>Dicatat oleh</dt><dd>{{ letter.creator?.name ?? '—' }}</dd></div>
-          </dl>
-          <div v-if="letter.file" class="sev-filebox">
-            <div class="sev-filebox__info">
-              <strong>{{ letter.file.name }}</strong>
-              <small>{{ letter.file.mime }}</small>
+            <div v-if="letter.letter_nature" class="ws-meta__row ws-meta__row--inline">
+              <p class="sev-meta-label">Sifat surat</p>
+              <span class="sev-meta-value">{{ letterNature[letter.letter_nature] ?? letter.letter_nature }}</span>
             </div>
-            <div class="sev-filebox__actions">
-              <AppButton
-                v-if="letter.file.mime === 'application/pdf'"
-                variant="secondary"
-                size="sm"
-                :loading="previewLoading"
-                @click="handlePreview"
-              >
-                <Eye aria-hidden="true" /> Pratinjau
-              </AppButton>
-              <AppButton variant="secondary" size="sm" @click="handleDownload">
-                <Download aria-hidden="true" /> Unduh
+            <div v-if="letter.verified_by" class="ws-meta__row">
+              <p class="sev-meta-label">Diverifikasi oleh</p>
+              <p class="sev-meta-value">{{ letter.verified_by.name }} · {{ formatDateId(letter.verified_at) }}</p>
+            </div>
+            <div class="ws-meta__row">
+              <p class="sev-meta-label">Dicatat oleh</p>
+              <p class="sev-meta-value">{{ letter.creator?.name ?? '—' }}</p>
+            </div>
+            <div v-if="canVerify" class="ws-meta__actions">
+              <AppButton variant="primary" size="sm" @click="handleVerify">
+                <Check aria-hidden="true" /> Verifikasi & teruskan
               </AppButton>
             </div>
-          </div>
-          <DocumentPreview
-            v-if="previewUrl"
-            title="Pratinjau berkas"
-            :file-url="previewUrl"
-            :meta="[{ label: 'Berkas', value: letter.file?.name ?? '' }]"
-          />
-        </section>
+            <div v-if="canManage" class="ws-meta__actions">
+              <AppButton variant="secondary" size="sm" :to="`/app/surat-masuk/${letter.id}/ubah`">
+                <Pencil aria-hidden="true" /> Ubah
+              </AppButton>
+              <AppButton variant="danger" size="sm" @click="confirmDeleteLetter.open = true">
+                <Trash2 aria-hidden="true" /> Hapus
+              </AppButton>
+              <AppButton v-if="canArchive" variant="primary" size="sm" @click="archiveModal.open = true">
+                <ArchiveIcon aria-hidden="true" /> Arsipkan
+              </AppButton>
+            </div>
+            <div v-else-if="letter.archive" class="ws-meta__actions">
+              <AppButton variant="ghost" size="sm" :to="`/app/arsip/${letter.archive.id}`">
+                Lihat arsip
+              </AppButton>
+            </div>
+          </section>
+        </div>
 
-        <!-- Dispositions -->
-        <section class="sev-card sev-dispo" aria-label="Riwayat disposisi">
-          <div class="sev-dispo__head">
-            <h2 class="sev-section-title">Disposisi</h2>
-            <AppButton v-if="canManage" variant="primary" size="sm" @click="openCreate">
-              <Plus aria-hidden="true" /> Buat Disposisi
-            </AppButton>
-          </div>
+        <section class="ws-dispo" aria-label="Disposisi">
+            <div class="ws-dispo__head">
+              <h2 class="sev-section-title">Disposisi</h2>
+              <AppButton v-if="canCreateDisposition" variant="primary" size="sm" @click="openCreate">
+                <Plus aria-hidden="true" /> Buat
+              </AppButton>
+            </div>
 
-          <ol v-if="letter.dispositions?.length" class="sev-timeline">
-            <li v-for="disp in letter.dispositions" :key="disp.id" class="sev-timeline__item">
-              <div class="sev-timeline__top">
-                <div>
-                  <p class="sev-timeline__to">Kepada: <strong>{{ disp.to?.name }}</strong></p>
-                  <p class="sev-caption">Dari {{ disp.from?.name }} · {{ formatDateId(disp.created_at) }}</p>
+            <ol v-if="letter.dispositions?.length" class="ws-timeline">
+              <li v-for="disp in letter.dispositions" :key="disp.id" class="ws-timeline__item">
+                <div class="ws-timeline__top">
+                  <div>
+                    <p class="ws-timeline__to">Kepada <strong>{{ disp.to?.name }}</strong></p>
+                    <p class="sev-caption">Dari {{ disp.from?.name }} · {{ formatDateId(disp.created_at) }}</p>
+                  </div>
+                  <StatusBadge :tone="DISPOSITION_STATUS[disp.status]?.tone ?? 'neutral'">
+                    {{ DISPOSITION_STATUS[disp.status]?.label ?? disp.status }}
+                  </StatusBadge>
                 </div>
-                <StatusBadge :tone="DISPOSITION_STATUS[disp.status]?.tone ?? 'neutral'">
-                  {{ DISPOSITION_STATUS[disp.status]?.label ?? disp.status }}
-                </StatusBadge>
-              </div>
-              <p class="sev-timeline__instruction">{{ disp.instruction }}</p>
-              <p v-if="disp.note" class="sev-timeline__note">
-                <strong>Tanggapan:</strong> {{ disp.note }}
-              </p>
-              <div class="sev-timeline__actions">
-                <AppButton
-                  v-if="disp.to?.id === myId && disp.status !== 'completed'"
-                  variant="primary"
-                  size="sm"
-                  @click="openRespond(disp)"
-                >
-                  Proses
-                </AppButton>
-                <template v-if="disp.from?.id === myId && disp.status === 'pending'">
-                  <IconButton label="Ubah instruksi" size="sm" @click="openEdit(disp)">
-                    <Pencil aria-hidden="true" />
-                  </IconButton>
-                  <IconButton label="Tarik disposisi" size="sm" @click="confirmWithdraw = { open: true, target: disp, loading: false }">
-                    <Undo2 aria-hidden="true" />
-                  </IconButton>
-                </template>
-              </div>
-            </li>
-          </ol>
+                <p v-if="disp.target_unit_label" class="sev-caption">Unit tujuan: {{ disp.target_unit_label }}</p>
+                <p class="ws-timeline__instruction">{{ disp.instruction }}</p>
+                <p v-if="disp.instruction_note" class="ws-timeline__note">
+                  <strong>Catatan:</strong> {{ disp.instruction_note }}
+                </p>
+                <div v-if="disp.due_at" class="ws-timeline__deadline">
+                  <strong>Deadline:</strong> {{ formatDateTimeId(disp.due_at) }}
+                  <StatusBadge :tone="deadlineTone(disp.deadline_status)">
+                    {{ deadlineLabel(disp.deadline_status) }}
+                  </StatusBadge>
+                </div>
+                <p v-if="disp.note" class="ws-timeline__note">
+                  <strong>Tanggapan:</strong> {{ disp.note }}
+                </p>
+                <div class="ws-timeline__actions">
+                  <AppButton
+                    v-if="auth.hasRole('kepala_tu') && !disp.forwarded_at && disp.status === 'pending'"
+                    variant="primary"
+                    size="sm"
+                    @click="handleForward(disp)"
+                  >
+                    <Forward aria-hidden="true" /> Teruskan
+                  </AppButton>
+                  <AppButton
+                    v-if="!isArchived && disp.forwarded_at && disp.to?.id === myId && disp.status !== 'completed'"
+                    variant="primary"
+                    size="sm"
+                    @click="openRespond(disp)"
+                  >
+                    Proses
+                  </AppButton>
+                  <template v-if="!isArchived && disp.from?.id === myId && disp.status === 'pending'">
+                    <IconButton label="Ubah instruksi" size="sm" @click="openEdit(disp)">
+                      <Pencil aria-hidden="true" />
+                    </IconButton>
+                    <IconButton label="Tarik disposisi" size="sm" @click="confirmWithdraw = { open: true, target: disp, loading: false }">
+                      <Undo2 aria-hidden="true" />
+                    </IconButton>
+                  </template>
+                </div>
+              </li>
+            </ol>
 
-          <EmptyState
-            v-else
-            title="Belum ada disposisi"
-            description="Riwayat disposisi surat ini akan tercatat di sini dan tidak dapat diubah setelah diproses."
-          />
+            <EmptyState
+              v-else
+              title="Belum ada disposisi"
+              description="Disposisi yang dibuat tercatat di sini."
+            />
         </section>
       </div>
     </template>
@@ -398,6 +629,14 @@ watch(
     <BaseModal :open="createModal.open" title="Buat Disposisi" @close="createModal.open = false">
       <form class="sev-modal-form" @submit.prevent="handleCreate">
         <AppSelect
+          v-model="createModal.target_unit"
+          label="Unit tujuan"
+          placeholder="Pilih unit/bagian…"
+          required
+          :options="targetUnitOptions"
+          :error="fieldError(createModal.errors, 'target_unit')"
+        />
+        <AppSelect
           v-model="createModal.to_user_id"
           label="Penerima"
           placeholder="Pilih penerima…"
@@ -405,13 +644,27 @@ watch(
           :options="recipients.map((r) => ({ value: r.id, label: `${r.name} — ${r.role_name ?? r.role ?? ''}` }))"
           :error="fieldError(createModal.errors, 'to_user_id')"
         />
-        <AppTextarea
+        <AppSelect
           v-model="createModal.instruction"
           label="Instruksi"
-          placeholder="Tulis instruksi disposisi…"
           required
-          :rows="4"
+          :options="instructionOptions"
           :error="fieldError(createModal.errors, 'instruction')"
+        />
+        <AppTextarea
+          v-model="createModal.instruction_note"
+          label="Catatan tambahan"
+          placeholder="Opsional"
+          :rows="3"
+          :error="fieldError(createModal.errors, 'instruction_note')"
+        />
+        <TextInput
+          v-model="createModal.due_at"
+          type="datetime-local"
+          label="Deadline"
+          :min="minDeadline"
+          hint="Opsional. Waktu mengikuti zona waktu perangkat Anda."
+          :error="fieldError(createModal.errors, 'due_at')"
         />
       </form>
       <template #footer>
@@ -449,12 +702,18 @@ watch(
     <!-- Edit instruction -->
     <BaseModal :open="editModal.open" title="Ubah Instruksi" @close="editModal.open = false">
       <form class="sev-modal-form" @submit.prevent="handleEdit">
-        <AppTextarea
+        <AppSelect
           v-model="editModal.instruction"
           label="Instruksi"
           required
-          :rows="4"
+          :options="instructionOptions"
           :error="fieldError(editModal.errors, 'instruction')"
+        />
+        <AppTextarea
+          v-model="editModal.instruction_note"
+          label="Catatan tambahan"
+          :rows="3"
+          :error="fieldError(editModal.errors, 'instruction_note')"
         />
       </form>
       <template #footer>
@@ -496,46 +755,147 @@ watch(
 
 <style scoped>
 .sev-loading { padding: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-md); }
-.sev-detail-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: var(--space-lg); align-items: start; }
-.sev-meta, .sev-dispo { padding: var(--space-xl); }
-.sev-meta__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--space-md); }
-.sev-meta__badges { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
-.sev-meta__list { margin: 0; display: flex; flex-direction: column; }
-.sev-meta__list > div {
-  display: grid; grid-template-columns: 10rem 1fr; gap: var(--space-md);
-  padding: var(--space-sm) 0; border-bottom: 1px solid var(--divider);
-  font-size: var(--text-sm);
+
+/* ---------- Workspace context band ---------- */
+.ws-crumb {
+  display: flex; align-items: center; gap: var(--space-xs);
+  font-size: var(--text-sm); color: var(--text-muted);
 }
-.sev-meta__list > div:last-child { border-bottom: 0; }
-.sev-meta__list dt { color: var(--text-muted); }
-.sev-meta__list dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
-.sev-filebox {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap;
-  margin-top: var(--space-md); padding: var(--space-md);
-  background: var(--surface-muted); border: 1px solid var(--border); border-radius: var(--radius-md);
+.ws-crumb a { color: var(--text-muted); font-weight: var(--font-medium); }
+.ws-context {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(20rem, 0.9fr);
+  align-items: stretch; gap: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  position: relative;
 }
-.sev-filebox__info { display: flex; flex-direction: column; min-width: 0; }
-.sev-filebox__info strong { font-size: var(--text-sm); overflow-wrap: anywhere; }
-.sev-filebox__info small { font-size: var(--text-xs); color: var(--text-muted); }
-.sev-filebox__actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
-.sev-dispo__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-md); }
-.sev-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-md); }
-.sev-timeline__item {
-  border: 1px solid var(--border); border-radius: var(--radius-md);
+.ws-context::after { display: none; }
+.ws-context__main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
+.ws-context__facts {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center; gap: 0.65rem 1rem;
+  min-width: 0; padding: 0.75rem 1rem;
+  border: 1px solid var(--border); border-radius: var(--radius-doc);
+  background: var(--surface);
+}
+.ws-context__fact { display: flex; min-width: 0; flex-direction: column; gap: 0.15rem; }
+.ws-context__fact .sev-meta-label { margin: 0; font-size: 0.6rem; }
+.ws-context__fact strong { overflow: hidden; color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--font-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ws-context__actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; padding-top: 0.25rem; }
+.ws-title {
+  margin: 0;
+  font-size: 1.25rem; font-weight: var(--font-bold);
+  line-height: var(--leading-tight); letter-spacing: var(--tracking-tight);
+  overflow-wrap: anywhere;
+}
+.ws-ref { font-size: var(--text-base); }
+.ws-badges { display: flex; gap: var(--space-xs); flex-wrap: wrap; margin-top: var(--space-xs); align-items: center; }
+.ws-archived-flag {
+  font-size: 0.625rem; font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+.ws-trail { margin-top: 0.625rem; }
+
+/* ---------- Workspace columns ---------- */
+.ws-cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(19rem, 0.9fr); gap: 1rem; align-items: start; margin-top: 0.75rem; }
+.ws-main { overflow: hidden; min-width: 0; }
+.ws-file-kicker {
+  font-size: 0.625rem; font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws-side { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; grid-column: 2; }
+
+/* ---------- Preview (document is the hero) ---------- */
+.ws-preview__frame { display: block; width: 100%; height: clamp(20rem, calc(100svh - 13rem), 42rem); min-height: 20rem; border: 0; background: #fff; }
+.ws-preview__loading { padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
+.ws-preview__fallback { padding: var(--space-sm); }
+.ws-filebox {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap;
+  padding: var(--space-md);
+}
+.ws-filebox__info { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.ws-filebox__info strong { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.ws-filebox__info small { font-size: var(--text-xs); color: var(--text-muted); }
+.ws-nofile { padding: var(--space-md); }
+
+/* ---------- Side: actions, metadata, disposisi ---------- */
+.ws-actions {
+  display: flex; flex-direction: column; gap: var(--space-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
+  padding: var(--space-sm) var(--space-md);
+}
+.ws-actions__secondary { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
+.ws-actions__secondary > * { flex: 1 1 auto; }
+
+.ws-meta {
+  display: flex; flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-doc);
+  padding: 0.45rem 0.7rem;
+}
+.ws-meta__row { padding: 0.3rem 0; border-bottom: 1px solid var(--divider); }
+.ws-meta__row:last-child { border-bottom: 0; }
+.ws-meta__row .sev-meta-label { margin-bottom: 0.125rem; font-size: 0.625rem; color: var(--text-muted); }
+.ws-meta__row .sev-meta-value { margin: 0; overflow-wrap: anywhere; }
+.ws-meta__row--inline { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.ws-meta__row--inline .sev-meta-label { margin-bottom: 0; }
+.ws-meta__actions { display: flex; flex-wrap: wrap; gap: 0.375rem; padding-top: 0.625rem; margin-top: 0.25rem; border-top: 1px solid var(--divider); }
+.ws-meta__actions > * { flex: 1 1 auto; }
+
+.ws-dispo {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--ink);
+  border-radius: var(--radius-doc);
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+}
+
+.ws-dispo__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.ws-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
+.ws-timeline__item {
+  background: var(--surface);
+  border: 1px solid var(--border); border-left: 3px solid var(--primary);
+  border-radius: var(--radius-md);
   padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm);
-  border-left: 3px solid var(--primary);
 }
-.sev-timeline__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-sm); }
-.sev-timeline__to { margin: 0; font-size: var(--text-sm); }
-.sev-timeline__instruction { margin: 0; font-size: var(--text-sm); color: var(--text-primary); }
-.sev-timeline__note { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); background: var(--surface-muted); border-radius: var(--radius-sm); padding: var(--space-sm); }
-.sev-timeline__actions { display: flex; gap: var(--space-xs); align-items: center; }
-.sev-modal-form { display: flex; flex-direction: column; gap: var(--space-md); }
+.ws-timeline__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-sm); }
+.ws-timeline__to { margin: 0; font-size: var(--text-sm); }
+.ws-timeline__instruction { margin: 0; font-size: var(--text-sm); color: var(--text-primary); overflow-wrap: anywhere; }
+.ws-timeline__deadline { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; font-size: var(--text-xs); color: var(--text-secondary); }
+.ws-timeline__deadline strong { color: var(--text-primary); }
+.ws-timeline__note { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); background: var(--surface-muted); border-radius: var(--radius-sm); padding: var(--space-sm); overflow-wrap: anywhere; }
+.ws-timeline__actions { display: flex; gap: var(--space-xs); align-items: center; }
+.sev-modal-form { display: flex; flex-direction: column; gap: var(--space-sm); }
+
 @media (max-width: 1024px) {
-  .sev-detail-grid { grid-template-columns: 1fr; }
+  .ws-context { grid-template-columns: minmax(0, 1fr); }
+  .ws-cols { grid-template-columns: 1fr; }
+  .ws-preview__frame { height: clamp(18rem, 52vh, 28rem); min-height: 0; }
+  .ws-side { display: contents; }
+  .ws-actions { order: -1; }
+}
+@media (max-width: 767px) {
+  .ws-cols { display: flex; flex-direction: column; gap: 0.625rem; }
+  .ws-main { width: 100%; max-width: 100%; flex: 0 1 100%; }
+  .ws-preview__frame { width: 100%; max-width: 100%; }
+  .ws-meta { order: -1; width: 100%; }
+  .ws-meta__actions > * { min-width: min(100%, 8.5rem); }
+  .ws-dispo { width: 100%; padding: 0.625rem; }
+  .ws-timeline__top { flex-direction: column; }
+  .ws-timeline__actions { flex-wrap: wrap; }
 }
 @media (max-width: 480px) {
-  .sev-meta, .sev-dispo { padding: var(--space-lg); }
-  .sev-meta__list > div { grid-template-columns: 1fr; gap: 0; }
+  .ws-title { font-size: var(--text-xl); }
+  .ws-preview__frame { height: 20rem; }
+  .ws-meta__row--inline { align-items: flex-start; }
 }
 </style>

@@ -20,6 +20,7 @@ defineEmits(['update:modelValue'])
       :aria-selected="tab.value === modelValue"
       @click="$emit('update:modelValue', tab.value)"
     >
+      <span class="sev-tab__tick" aria-hidden="true" />
       {{ tab.label }}
       <span v-if="tab.count !== undefined" class="sev-tab__count">{{ tab.count }}</span>
     </button>
@@ -28,34 +29,48 @@ defineEmits(['update:modelValue'])
 
 <style scoped>
 .sev-tabs {
-  display: flex; gap: var(--space-xs);
-  border-bottom: 1px solid var(--border);
+  display: flex; gap: 0.125rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
+  background: var(--surface);
+  padding: 0.25rem;
   overflow-x: auto;
 }
 .sev-tab {
+  position: relative;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
-  font-weight: var(--font-medium);
+  font-weight: var(--font-semibold);
   color: var(--text-secondary);
   background: transparent;
   border: 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius-doc);
+  padding: 0.5625rem 0.875rem;
   cursor: pointer;
   white-space: nowrap;
   display: inline-flex; align-items: center; gap: var(--space-xs);
-  min-height: 2.75rem;
+  min-height: 2.5rem;
 }
-.sev-tab:hover { color: var(--text-primary); }
-.sev-tab.is-active { color: var(--primary); border-bottom-color: var(--primary); }
+.sev-tab:hover { color: var(--text-primary); background: var(--surface-muted); }
+.sev-tab.is-active {
+  color: #fff;
+  background: var(--ink);
+  border-top: 2px solid var(--accent-tick);
+  padding-top: calc(0.5625rem - 2px);
+}
 .sev-tab__count {
   font-size: var(--text-xs);
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
+  font-weight: var(--font-bold);
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.2);
   border-radius: var(--radius-pill);
   padding: 0.0625rem 0.5rem;
+  color: inherit;
+}
+.sev-tab:not(.is-active) .sev-tab__count {
+  background: var(--surface-muted);
+  border-color: var(--border);
   color: var(--text-secondary);
 }
-.sev-tab.is-active .sev-tab__count { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary-active); }
 </style>

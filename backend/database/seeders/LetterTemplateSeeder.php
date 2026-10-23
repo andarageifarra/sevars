@@ -26,7 +26,7 @@ class LetterTemplateSeeder extends Seeder
             [
                 'category' => 'Kepegawaian',
                 'type' => 'resmi',
-                'body' => "SURAT TUGAS\nNomor: {{nomor}}\n\nYang bertanda tangan di bawah ini menugaskan:\n\nNama: {{nama}}\nNIP: {{nip}}\n\nUntuk: {{keperluan}}\nPada: {{tanggal}}\n\n(CONTOH SEED — aman untuk dihapus)",
+                'body' => "SURAT TUGAS\nNomor: {{nomor}}\n\nYang bertanda tangan di bawah ini menugaskan:\n\nNama: {{nama}}\nNIP: {{nip}}\n\nUntuk: {{keperluan}}\nPada: {{tanggal}}",
                 'placeholders' => ['nomor', 'nama', 'nip', 'keperluan', 'tanggal'],
                 'status' => LetterTemplate::STATUS_ACTIVE,
                 'created_by' => $admin->id,
@@ -38,12 +38,29 @@ class LetterTemplateSeeder extends Seeder
             [
                 'category' => 'Rapat',
                 'type' => 'dinas',
-                'body' => "UNDANGAN RAPAT\n\nYth. {{penerima}}\n\nMengharap kehadiran pada:\nHari/Tanggal: {{hari_tanggal}}\nTempat: {{tempat}}\nAcara: {{acara}}\n\n(CONTOH SEED — aman untuk dihapus)",
+                'body' => "UNDANGAN RAPAT\n\nYth. {{penerima}}\n\nMengharap kehadiran pada:\nHari/Tanggal: {{hari_tanggal}}\nTempat: {{tempat}}\nAcara: {{acara}}",
                 'placeholders' => ['penerima', 'hari_tanggal', 'tempat', 'acara'],
                 'status' => LetterTemplate::STATUS_ACTIVE,
                 'created_by' => $admin->id,
             ]
         );
+
+        // Keep previously seeded examples clean without changing user-authored templates.
+        LetterTemplate::query()
+            ->whereIn('name', ['Surat Tugas (CONTOH SEED)', 'Undangan Rapat (CONTOH SEED)'])
+            ->each(function (LetterTemplate $template): void {
+                $template->body = preg_replace('/\n*\(CONTOH SEED\s*[—–-]\s*aman untuk dihapus\)\s*$/u', '', $template->body);
+                $template->save();
+            });
+
+        OutgoingLetter::query()
+            ->where('template_name', 'Undangan Rapat (CONTOH SEED)')
+            ->where('status', OutgoingLetter::STATUS_DRAFT)
+            ->each(function (OutgoingLetter $letter): void {
+                $letter->content = preg_replace('/\n*\(CONTOH SEED\s*[—–-]\s*aman untuk dihapus\)\s*/u', '', $letter->content);
+                $letter->content = preg_replace('/\\\\\s*$/', '', $letter->content);
+                $letter->save();
+            });
 
         OutgoingLetter::updateOrCreate(
             ['registration_number' => 'SEED-OUT-0001'],

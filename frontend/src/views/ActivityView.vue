@@ -1,17 +1,14 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { toApiError } from '@/api/client'
 import { listActivityActions, listActivityLogs } from '@/api/system'
 import AppButton from '@/components/AppButton.vue'
 import AppPagination from '@/components/AppPagination.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
-import DataTable from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import MobileDataCard from '@/components/MobileDataCard.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import SearchInput from '@/components/SearchInput.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
 
 const rows = ref([])
 const meta = ref({ current_page: 1, last_page: 1, per_page: 20, total: 0, from: null, to: null })
@@ -21,12 +18,13 @@ const search = ref('')
 const action = ref('')
 const actionOptions = ref([])
 
-const columns = [
-  { key: 'created_at', label: 'Waktu' },
-  { key: 'user', label: 'Pengguna' },
-  { key: 'action', label: 'Aksi' },
-  { key: 'description', label: 'Keterangan' },
-]
+const isFiltering = computed(() => search.value.trim() !== '' || action.value !== '')
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada aktivitas yang sesuai' : 'Belum ada aktivitas'))
+const emptyDescription = computed(() => (
+  isFiltering.value
+    ? 'Tidak ada hasil — ubah filter.'
+    : 'Tindakan pengguna tercatat di sini sebagai jejak audit.'
+))
 
 function formatDateTime(iso) {
   if (!iso) return '—'
@@ -57,12 +55,9 @@ async function fetchLogs(page = 1) {
 async function fetchActions() {
   try {
     const { data } = await listActivityActions()
-    actionOptions.value = [
-      { value: '', label: 'Semua aksi' },
-      ...(data.data ?? []).map((a) => ({ value: a, label: a })),
-    ]
+    actionOptions.value = (data.data ?? []).map((a) => ({ value: a, label: a }))
   } catch {
-    actionOptions.value = [{ value: '', label: 'Semua aksi' }]
+    actionOptions.value = []
   }
 }
 
@@ -75,62 +70,47 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
+  <div class="sev-page">
     <PageHeader
       title="Aktivitas"
-      description="Jejak audit tindakan pengguna di dalam sistem."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Aktivitas' }]"
     />
 
-    <div class="sev-toolbar">
-      <SearchInput v-model="search" placeholder="Cari keterangan atau nama pengguna…" @search="fetchLogs(1)" />
+    <div class="sev-toolbar" role="search">
+      <SearchInput v-model="search" placeholder="Cari keterangan atau nama pengguna…" @search="fetchLogs(1)" @clear="fetchLogs(1)" />
       <AppSelect
         v-model="action"
         label="Filter aksi"
         hide-label
+        placeholder="Semua aksi"
         :options="actionOptions"
       />
     </div>
 
-    <div v-if="loading" class="sev-card sev-loading" aria-label="Memuat aktivitas">
+    <div v-if="loading" class="sev-loading" aria-label="Memuat aktivitas">
       <AppSkeleton height="1rem" />
       <AppSkeleton height="1rem" width="80%" />
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat data" :description="loadError">
         <template #action><AppButton variant="primary" @click="fetchLogs(meta.current_page)">Coba lagi</AppButton></template>
       </EmptyState>
     </div>
 
     <template v-else>
-      <DataTable
-        :columns="columns"
-        :rows="rows"
-        empty-title="Belum ada aktivitas"
-        empty-description="Tindakan pengguna yang tercatat akan tampil di sini."
-      >
-        <template #cell-created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
-        <template #cell-user="{ row }">{{ row.user?.name ?? 'Sistem' }}</template>
-        <template #cell-action="{ row }">
-          <StatusBadge tone="neutral">{{ row.action }}</StatusBadge>
-        </template>
-        <template #cell-description="{ row }">
-          <span class="sev-desc">{{ row.description || '—' }}</span>
-        </template>
-        <template #card="{ rows: cardRows }">
-          <MobileDataCard
-            v-for="row in cardRows"
-            :key="row.id"
-            :title="row.action"
-            :fields="[
-              { key: 'user', label: 'Pengguna', value: row.user?.name ?? 'Sistem' },
-              { key: 'time', label: 'Waktu', value: formatDateTime(row.created_at) },
-              { key: 'desc', label: 'Keterangan', value: row.description || '—' },
-            ]"
-          />
-        </template>
-      </DataTable>
+      <ol v-if="rows.length" class="sev-timeline" aria-label="Jurnal aktivitas">
+        <li v-for="row in rows" :key="row.id" class="sev-timeline__item">
+          <span class="sev-timeline__marker" aria-hidden="true" />
+          <div class="sev-timeline__body">
+            <p class="sev-timeline__action">{{ row.action }}</p>
+            <p v-if="row.description" class="sev-timeline__desc">{{ row.description }}</p>
+            <p class="sev-caption">{{ row.user?.name ?? 'Sistem' }} · {{ formatDateTime(row.created_at) }}</p>
+          </div>
+        </li>
+      </ol>
+      <div v-else>
+        <EmptyState :title="emptyTitle" :description="emptyDescription" />
+      </div>
 
       <div v-if="rows.length" class="sev-pagination-wrap">
         <AppPagination
@@ -148,14 +128,35 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.sev-toolbar { display: grid; grid-template-columns: 1fr 14rem; gap: var(--space-sm); margin-bottom: var(--space-md); }
 .sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-desc {
-  display: inline-block; max-width: 28rem;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+.sev-timeline {
+  list-style: none; margin: 0; padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ink);
+  border-radius: var(--radius-doc);
+  box-shadow: var(--shadow-sm);
 }
-.sev-pagination-wrap { margin-top: var(--space-md); }
-@media (max-width: 640px) {
-  .sev-toolbar { grid-template-columns: 1fr; }
+.sev-timeline__item {
+  position: relative;
+  display: flex; gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-lg);
 }
+.sev-timeline__item + .sev-timeline__item { border-top: 1px solid var(--divider); }
+.sev-timeline__marker {
+  position: absolute; left: var(--space-sm); top: 1.05rem;
+  width: 0.625rem; height: 0.625rem; border-radius: var(--radius-doc);
+  background: var(--ink);
+  border-top: 2px solid var(--accent-tick);
+  flex-shrink: 0;
+}
+.sev-timeline__body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.125rem; }
+.sev-timeline__action {
+  margin: 0;
+  font-size: 0.6875rem; font-weight: var(--font-extrabold);
+  letter-spacing: var(--tracking-ultra); text-transform: uppercase;
+  color: var(--text-primary); overflow-wrap: anywhere;
+}
+.sev-timeline__desc { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
+.sev-pagination-wrap { margin-top: var(--space-sm); }
 </style>

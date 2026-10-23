@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\ClassificationCode;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\ClassificationCode
+ * @mixin ClassificationCode
  */
 class ClassificationCodeResource extends JsonResource
 {
@@ -17,6 +18,12 @@ class ClassificationCodeResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'parent_id' => $this->parent_id,
+            'parent' => $this->whenLoaded('parent', fn () => $this->parent ? [
+                'id' => $this->parent->id,
+                'code' => $this->parent->code,
+                'title' => $this->parent->title,
+            ] : null),
             'code' => $this->code,
             'title' => $this->title,
             'description' => $this->description,

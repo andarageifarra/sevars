@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ClassificationCode;
 use App\Models\IncomingLetter;
 use App\Models\Role;
 use App\Models\User;
@@ -22,6 +23,8 @@ class IncomingLetterTest extends TestCase
 
     private User $kepala;
 
+    private User $kepalaTu;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -29,6 +32,7 @@ class IncomingLetterTest extends TestCase
 
         $this->admin = $this->makeUser(Role::ADMIN, 'admin@example.com');
         $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
+        $this->kepalaTu = $this->makeUser(Role::KEPALA_TU, 'kepala-tu@example.com');
         $this->kepala = $this->makeUser(Role::KEPALA_SEKOLAH, 'kepala@example.com');
     }
 
@@ -51,6 +55,8 @@ class IncomingLetterTest extends TestCase
             'sender' => 'Dinas Pendidikan',
             'subject' => 'Undangan rapat',
             'priority' => 'normal',
+            'letter_nature' => 'urgent',
+            'classification_code_id' => ClassificationCode::factory()->create()->id,
         ], $overrides);
     }
 
@@ -71,17 +77,42 @@ class IncomingLetterTest extends TestCase
         ))->assertCreated();
 
         $this->assertDatabaseHas('incoming_letters', [
-            'registration_number' => 'REG-0001',
+            'registration_number' => $response->json('data.registration_number'),
             'status' => IncomingLetter::STATUS_REGISTERED,
             'created_by' => $this->staf->id,
         ]);
 
-        $path = IncomingLetter::firstWhere('registration_number', 'REG-0001')->file_path;
+        $path = IncomingLetter::firstWhere('registration_number', $response->json('data.registration_number'))->file_path;
         Storage::assertExists($path);
         // Storage path is generated — never the raw client name.
         $this->assertStringNotContainsString('surat.pdf', $path);
         $response->assertJsonPath('data.file.name', 'surat.pdf');
         $response->assertJsonMissingPath('data.file_path');
+    }
+
+    public function test_kepala_tu_verifies_letter_and_notifies_principal(): void
+    {
+        $letter = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
+
+        Sanctum::actingAs($this->staf);
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/verify")->assertForbidden();
+
+        Sanctum::actingAs($this->kepalaTu);
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/verify")
+            ->assertOk()
+            ->assertJsonPath('data.status', IncomingLetter::STATUS_VERIFIED)
+            ->assertJsonPath('data.verified_by.id', $this->kepalaTu->id);
+
+        $this->assertDatabaseHas('incoming_letters', [
+            'id' => $letter->id,
+            'status' => IncomingLetter::STATUS_VERIFIED,
+            'verified_by' => $this->kepalaTu->id,
+        ]);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $this->kepala->id,
+            'type' => 'incoming.needs_disposition',
+            'related_id' => $letter->id,
+        ]);
     }
 
     public function test_validation_rejects_invalid_data(): void
@@ -90,18 +121,19 @@ class IncomingLetterTest extends TestCase
 
         // Missing required + received before letter date.
         $this->postJson('/api/v1/incoming-letters', [
-            'registration_number' => 'REG-0001',
             'letter_date' => '2026-01-06',
             'received_date' => '2026-01-05',
-        ])->assertUnprocessable()->assertJsonValidationErrors(['letter_number', 'sender', 'subject', 'received_date']);
-
-        // Duplicate registration number.
-        IncomingLetter::factory()->create([
-            'registration_number' => 'REG-DUPE',
-            'created_by' => $this->staf->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors([
+            'letter_number',
+            'sender',
+            'subject',
+            'received_date',
+            'letter_nature',
         ]);
-        $this->postJson('/api/v1/incoming-letters', $this->payload(['registration_number' => 'REG-DUPE']))
-            ->assertUnprocessable()->assertJsonValidationErrors('registration_number');
+
+        $response = $this->postJson('/api/v1/incoming-letters', $this->payload())
+            ->assertCreated();
+        $this->assertStringStartsWith('IN-', $response->json('data.registration_number'));
     }
 
     public function test_kepala_and_admin_cannot_create_letters(): void
@@ -171,7 +203,7 @@ class IncomingLetterTest extends TestCase
         Storage::assertMissing($letter->file_path);
     }
 
-    public function test_kepala_visibility_is_scoped_to_own_dispositions(): void
+    public function test_kepala_can_view_incoming_registry_for_disposition(): void
     {
         $mine = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
         $other = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
@@ -198,6 +230,11 @@ class IncomingLetterTest extends TestCase
         Storage::fake();
         $letter = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
         $letter->forceFill([
+            'status' => IncomingLetter::STATUS_VERIFIED,
+            'verified_by' => $this->kepalaTu->id,
+            'verified_at' => now(),
+        ])->save();
+        $letter->forceFill([
             'file_path' => UploadedFile::fake()->create('doc.pdf', 50, 'application/pdf')->store('incoming-letters'),
             'file_name' => 'doc.pdf',
             'file_mime' => 'application/pdf',
@@ -208,7 +245,9 @@ class IncomingLetterTest extends TestCase
         $this->getJson("/api/v1/incoming-letters/{$letter->id}/file")->assertUnauthorized();
 
         Sanctum::actingAs($this->kepala);
-        $this->get("/api/v1/incoming-letters/{$letter->id}/file")->assertForbidden();
+        $this->get("/api/v1/incoming-letters/{$letter->id}/file")
+            ->assertOk()
+            ->assertHeader('content-disposition');
 
         Sanctum::actingAs($this->staf);
         $this->get("/api/v1/incoming-letters/{$letter->id}/file")

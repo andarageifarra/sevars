@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Models\ActivityLog;
+use App\Models\IncomingLetter;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -71,12 +71,13 @@ class ActivityLogTest extends TestCase
             'received_date' => '2026-01-06',
             'sender' => 'Dinas',
             'subject' => 'Logged',
+            'letter_nature' => 'urgent',
         ])->assertCreated();
 
         $this->assertDatabaseHas('activity_logs', [
             'user_id' => $this->staf->id,
             'action' => 'incoming-letters.create',
-            'subject_type' => \App\Models\IncomingLetter::class,
+            'subject_type' => IncomingLetter::class,
             'subject_id' => $letter->json('data.id'),
         ]);
     }

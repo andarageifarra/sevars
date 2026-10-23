@@ -9,6 +9,7 @@ use App\Http\Resources\UserResource;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -33,10 +34,20 @@ class AuthController extends Controller
             'phone' => $request->input('phone'),
             'status' => User::STATUS_PENDING,
         ]);
+        $user->forceFill([
+            'signature_image_path' => $request->file('signature_image')->store('signature-images', 'public'),
+        ])->save();
 
         $user->load('role');
 
         ActivityLogger::log('auth.register', $user, "Pendaftaran akun {$user->email} (menunggu persetujuan).", $user);
+        NotificationService::sendToRole(
+            Role::ADMIN,
+            'user.registered',
+            'Pengguna baru',
+            "Pendaftaran {$user->name} menunggu persetujuan.",
+            $user,
+        );
 
         return response()->json([
             'message' => 'Registration received. Your account can be used after an administrator approves it.',

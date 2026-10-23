@@ -19,7 +19,7 @@ defineProps({
   <div class="sev-table-wrap">
     <p v-if="caption" class="sev-caption">{{ caption }}</p>
 
-    <!-- Desktop / tablet: scrollable table -->
+    <!-- Desktop / tablet: ledger table -->
     <div class="sev-table-scroll" :class="{ 'sev-table-scroll--cards': $slots.card }">
       <table class="sev-table">
         <caption v-if="caption" class="sr-only">{{ caption }}</caption>
@@ -39,7 +39,7 @@ defineProps({
         <tbody v-if="loading">
           <tr v-for="n in 4" :key="n">
             <td :colspan="columns.length + ($slots.actions ? 1 : 0)">
-              <AppSkeleton height="1rem" />
+              <AppSkeleton height="0.875rem" />
             </td>
           </tr>
         </tbody>
@@ -83,39 +83,43 @@ defineProps({
   position: absolute; width: 1px; height: 1px;
   clip-path: inset(50%); overflow: hidden; white-space: nowrap;
 }
-.sev-table-wrap { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
+.sev-table-wrap { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
 .sev-caption { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
 .sev-table-scroll {
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-doc);
+  box-shadow: var(--shadow-sm);
 }
-.sev-table { width: 100%; min-width: 40rem; border-collapse: collapse; font-size: var(--text-sm); }
+.sev-table { width: 100%; min-width: 44rem; border-collapse: collapse; font-size: var(--text-sm); }
 .sev-table th {
   text-align: left;
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
+  font-size: 0.625rem;
+  font-weight: var(--font-extrabold);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  background: var(--surface-muted);
-  padding: 0.75rem 1rem;
+  letter-spacing: var(--tracking-ultra);
+  color: var(--text-secondary);
+  background: #f8fafc;
+  padding: 0.5rem 0.75rem;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 .sev-table td {
-  padding: 0.75rem 1rem;
+  padding: 0.5625rem 0.75rem;
   border-bottom: 1px solid var(--divider);
   color: var(--text-primary);
   vertical-align: middle;
 }
 .sev-table tbody tr:last-child td { border-bottom: 0; }
-.sev-table tbody tr:hover { background: var(--surface-muted); }
+.sev-table tbody tr { position: relative; }
+.sev-table tbody tr:hover { background: var(--primary-soft); }
+.sev-table tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--accent-tick); }
 .sev-table .is-right { text-align: right; }
 .sev-table .is-center { text-align: center; }
-.sev-table__empty { padding: var(--space-xl) var(--space-md); }
-.sev-table-cards { display: none; flex-direction: column; gap: var(--space-md); }
+.sev-table__empty { padding: var(--space-md); }
+.sev-table-cards { display: none; flex-direction: column; gap: var(--space-sm); }
 
 @media (max-width: 767px) {
   .sev-table-scroll--cards { display: none; }

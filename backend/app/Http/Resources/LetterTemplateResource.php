@@ -2,11 +2,12 @@
 
 namespace App\Http\Resources;
 
+use App\Models\LetterTemplate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * @mixin \App\Models\LetterTemplate
+ * @mixin LetterTemplate
  */
 class LetterTemplateResource extends JsonResource
 {

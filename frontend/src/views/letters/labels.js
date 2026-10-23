@@ -1,7 +1,9 @@
 export const LETTER_STATUS = {
   registered: { label: 'Tercatat', tone: 'info' },
+  verified: { label: 'Terverifikasi Kepala TU', tone: 'primary' },
   disposed: { label: 'Didisposisi', tone: 'primary' },
   in_progress: { label: 'Diproses', tone: 'warning' },
+  completed: { label: 'Selesai', tone: 'success' },
   archived: { label: 'Diarsipkan', tone: 'neutral' },
 }
 

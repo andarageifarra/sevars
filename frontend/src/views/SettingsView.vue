@@ -102,29 +102,18 @@ onMounted(fetchBackups)
 </script>
 
 <template>
-  <div>
+  <div class="sev-page">
     <PageHeader
       title="Pengaturan"
-      description="Konfigurasi sistem dan pemeliharaan data SEVARS."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Pengaturan' }]"
     />
 
-    <section class="sev-card sev-section" aria-label="Informasi aplikasi">
-      <h2 class="sev-section-title">Informasi Aplikasi</h2>
-      <dl class="sev-info">
-        <div><dt>Aplikasi</dt><dd>SEVARS — Sebelas Archive System</dd></div>
-        <div><dt>Instansi</dt><dd>SMKN 11 Bandung</dd></div>
-        <div><dt>Basis data</dt><dd>db_sevars_asli (MySQL)</dd></div>
-      </dl>
-    </section>
-
-    <section class="sev-card sev-section" aria-label="Backup database">
-      <div class="sev-section__head">
+    <section class="sev-group" aria-label="Backup database">
+      <div class="sev-group__head">
         <div>
-          <h2 class="sev-section-title">Backup Database</h2>
-          <p class="sev-caption">Salinan utuh basis data dalam format SQL. Unduh dan simpan di lokasi aman.</p>
+          <h2 class="sev-card-title">Backup Database</h2>
+          <p class="sev-caption">Salinan basis data (SQL). Simpan di lokasi aman.</p>
         </div>
-        <div class="sev-section__actions">
+        <div class="sev-group__actions">
           <AppButton variant="secondary" size="sm" :disabled="loading" @click="fetchBackups">
             <RefreshCw aria-hidden="true" /> Muat ulang
           </AppButton>
@@ -150,9 +139,9 @@ onMounted(fetchBackups)
         :columns="columns"
         :rows="backups"
         empty-title="Belum ada backup"
-        empty-description="Buat salinan pertama basis data dengan tombol di atas."
+        empty-description="Backup baru dapat dibuat dengan tombol di atas."
       >
-        <template #cell-filename="{ row }"><span class="sev-mono">{{ row.filename }}</span></template>
+        <template #cell-filename="{ row }"><span class="sev-doc-number">{{ row.filename }}</span></template>
         <template #cell-size="{ row }">{{ formatSize(row.size) }}</template>
         <template #cell-created_at="{ row }">{{ formatDateTime(row.created_at) }}</template>
         <template #actions="{ row }">
@@ -202,24 +191,19 @@ onMounted(fetchBackups)
 </template>
 
 <style scoped>
-.sev-section { padding: var(--space-xl); margin-bottom: var(--space-lg); }
-.sev-section .sev-section-title { margin-bottom: var(--space-md); }
-.sev-info { margin: 0; display: flex; flex-direction: column; }
-.sev-info > div {
-  display: grid; grid-template-columns: 10rem 1fr; gap: var(--space-md);
-  padding: var(--space-sm) 0; border-bottom: 1px solid var(--divider);
-  font-size: var(--text-sm);
+.sev-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md) var(--space-lg);
 }
-.sev-info > div:last-child { border-bottom: 0; }
-.sev-info dt { color: var(--text-muted); }
-.sev-info dd { margin: 0; font-weight: var(--font-medium); }
-.sev-section__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--space-md); }
-.sev-section__actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
+.sev-group__row { padding: var(--space-sm) 0; border-bottom: 1px solid var(--divider); }
+.sev-group__row:last-child { border-bottom: 0; }
+.sev-group__row .sev-meta-label { margin-bottom: 0.125rem; }
+.sev-group__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; margin-bottom: var(--space-md); }
+.sev-group__head .sev-caption { margin-top: 0.25rem; }
+.sev-group__actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; }
 .sev-loading { display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-mono { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .sev-row-actions { display: inline-flex; gap: 0.125rem; }
-.sev-row-actions svg, .sev-section__actions svg { width: 1rem; height: 1rem; }
-@media (max-width: 480px) {
-  .sev-info > div { grid-template-columns: 1fr; gap: 0; }
-}
+.sev-row-actions svg, .sev-group__actions svg { width: 1rem; height: 1rem; }
 </style>

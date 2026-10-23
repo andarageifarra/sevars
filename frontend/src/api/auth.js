@@ -5,7 +5,9 @@ export function login(payload) {
 }
 
 export function register(payload) {
-  return client.post('/register', payload)
+  return client.post('/register', payload, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
 }
 
 export function fetchMe() {

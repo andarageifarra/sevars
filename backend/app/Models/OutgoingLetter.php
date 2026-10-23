@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Policies\OutgoingLetterPolicy;
 use Database\Factories\OutgoingLetterFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 class OutgoingLetter extends Model
 {
@@ -55,9 +59,22 @@ class OutgoingLetter extends Model
      */
     protected $fillable = [
         'registration_number',
+        'agenda_sequence',
+        'agenda_year',
+        'classification_code_id',
+        'classification_code_snapshot',
+        'security_classification',
         'subject',
         'content',
+        'introductory_text',
+        'closing_text',
         'priority',
+        'recipient_name',
+        'recipient_position',
+        'recipient_institution',
+        'recipient_address',
+        'recipient_alignment',
+        'attachment_note',
     ];
 
     /**
@@ -67,9 +84,15 @@ class OutgoingLetter extends Model
     {
         return [
             'placeholder_values' => 'array',
+            'attachments' => 'array',
             'approved_at' => 'datetime',
             'issued_at' => 'datetime',
             'signed_at' => 'datetime',
+            'signed_file_size' => 'integer',
+            'agenda_sequence' => 'integer',
+            'agenda_year' => 'integer',
+            'official_sequence' => 'integer',
+            'official_year' => 'integer',
         ];
     }
 
@@ -82,11 +105,25 @@ class OutgoingLetter extends Model
     }
 
     /**
+     * @return BelongsTo<ClassificationCode, $this>
+     */
+    public function classificationCode(): BelongsTo
+    {
+        return $this->belongsTo(ClassificationCode::class);
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** Kepala Sekolah account that confirmed the electronic signature. */
+    public function signer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'signed_by');
     }
 
     /**
@@ -98,9 +135,9 @@ class OutgoingLetter extends Model
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Relations\MorphOne<Archive, $this>
+     * @return MorphOne<Archive, $this>
      */
-    public function archive(): \Illuminate\Database\Eloquent\Relations\MorphOne
+    public function archive(): MorphOne
     {
         return $this->morphOne(Archive::class, 'archivable');
     }
@@ -122,9 +159,9 @@ class OutgoingLetter extends Model
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Relations\HasOne<QrVerification, $this>
+     * @return HasOne<QrVerification, $this>
      */
-    public function qrVerification(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function qrVerification(): HasOne
     {
         return $this->hasOne(QrVerification::class);
     }
@@ -143,13 +180,13 @@ class OutgoingLetter extends Model
      * Role visibility shared by listings, reports, and exports.
      * Kepala Sekolah only sees post-review letters.
      */
-    public function scopeVisibleTo(\Illuminate\Database\Eloquent\Builder $query, \App\Models\User $user): void
+    public function scopeVisibleTo(Builder $query, User $user): void
     {
         if ($user->hasRole('admin', 'staf_tu')) {
             return;
         }
 
-        $query->whereIn('status', \App\Policies\OutgoingLetterPolicy::kepalaVisibleStatuses());
+        $query->whereIn('status', OutgoingLetterPolicy::kepalaVisibleStatuses());
     }
 
     public function isEditable(): bool

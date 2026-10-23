@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ClassificationCode;
 use App\Models\Disposition;
 use App\Models\IncomingLetter;
 use App\Models\OutgoingLetter;
@@ -10,6 +11,8 @@ use App\Models\Signature;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -23,6 +26,8 @@ class HardeningTest extends TestCase
 
     private User $kepala;
 
+    private User $kepalaTu;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -31,6 +36,7 @@ class HardeningTest extends TestCase
         $this->admin = $this->makeUser(Role::ADMIN, 'admin@example.com');
         $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
         $this->kepala = $this->makeUser(Role::KEPALA_SEKOLAH, 'kepala@example.com');
+        $this->kepalaTu = $this->makeUser(Role::KEPALA_TU, 'kepala-tu@example.com');
     }
 
     private function makeUser(string $roleSlug, string $email, array $overrides = []): User
@@ -87,13 +93,20 @@ class HardeningTest extends TestCase
     public function test_disposition_cannot_skip_pending_to_completed(): void
     {
         $letter = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
-        Sanctum::actingAs($this->staf);
+        Sanctum::actingAs($this->kepalaTu);
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/verify", [])->assertOk();
+
+        Sanctum::actingAs($this->kepala);
         $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
             'to_user_id' => $this->kepala->id,
-            'instruction' => 'Mohon arahan.',
+            'target_unit' => 'kurikulum',
+            'instruction' => 'Proses lebih lanjut',
         ])->assertCreated();
 
         $disp = Disposition::where('incoming_letter_id', $letter->id)->firstOrFail();
+        Sanctum::actingAs($this->kepalaTu);
+        $this->postJson("/api/v1/dispositions/{$disp->id}/forward", [])->assertOk();
+
         Sanctum::actingAs($this->kepala);
         $this->patchJson("/api/v1/dispositions/{$disp->id}/respond", [
             'status' => 'completed',
@@ -131,34 +144,30 @@ class HardeningTest extends TestCase
 
     public function test_public_verify_hides_payload_hash(): void
     {
+        Storage::fake();
         $letter = OutgoingLetter::factory()->create([
-            'status' => OutgoingLetter::STATUS_ISSUED,
-            'letter_number' => '421/999/SMK11/II/2026',
+            'status' => OutgoingLetter::STATUS_APPROVED,
+            'signature_type' => 'wet',
             'created_by' => $this->staf->id,
+            'classification_code_id' => ClassificationCode::factory()->create()->id,
         ]);
 
         Sanctum::actingAs($this->staf);
-        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/signing", [
-            'mode' => 'parallel',
-            'signers' => [['user_id' => $this->kepala->id]],
-        ])->assertCreated();
+        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/signed-document", [
+            'file' => UploadedFile::fake()->create('signed.pdf', 100, 'application/pdf'),
+        ])->assertOk();
+        $issue = $this->postJson("/api/v1/outgoing-letters/{$letter->id}/issue", [
+            'letter_number' => '421/999/SMK11/II/2026',
+        ])->assertOk()->assertJsonPath('data.status', OutgoingLetter::STATUS_ISSUED);
 
-        $sig = Signature::where('outgoing_letter_id', $letter->id)->firstOrFail();
-        Sanctum::actingAs($this->kepala);
-        $this->postJson("/api/v1/signatures/{$sig->id}/sign")->assertOk();
-
-        $code = $letter->fresh()->qrVerification->code;
-
-        $this->getJson("/api/v1/verify/{$code}")
-            ->assertOk()
-            ->assertJsonMissing(['payload_hash'])
-            ->assertJsonPath('data.active', true);
+        $this->assertNull($issue->json('data.qr'));
+        $this->getJson("/api/v1/outgoing-letters/{$letter->id}/qr")->assertNotFound();
     }
 
-    public function test_double_sign_returns_conflict(): void
+    public function test_internal_signature_session_is_disabled(): void
     {
         $letter = OutgoingLetter::factory()->create([
-            'status' => OutgoingLetter::STATUS_ISSUED,
+            'status' => OutgoingLetter::STATUS_APPROVED,
             'letter_number' => '421/998/SMK11/II/2026',
             'created_by' => $this->staf->id,
         ]);
@@ -167,13 +176,7 @@ class HardeningTest extends TestCase
         $this->postJson("/api/v1/outgoing-letters/{$letter->id}/signing", [
             'mode' => 'parallel',
             'signers' => [['user_id' => $this->kepala->id]],
-        ])->assertCreated();
-
-        $sig = Signature::where('outgoing_letter_id', $letter->id)->firstOrFail();
-        Sanctum::actingAs($this->kepala);
-        $this->postJson("/api/v1/signatures/{$sig->id}/sign")->assertOk();
-        // Second attempt on the same slot: policy now sees signed, returns 403 or 409 — both acceptable, never 200.
-        $second = $this->postJson("/api/v1/signatures/{$sig->id}/sign");
-        $this->assertContains($second->status(), [403, 409]);
+        ])->assertNotFound();
+        $this->assertSame(0, Signature::where('outgoing_letter_id', $letter->id)->count());
     }
 }

@@ -11,7 +11,7 @@ import PageHeader from '@/components/PageHeader.vue'
       description="Alamat yang Anda tuju tidak tersedia di SEVARS."
       :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: '404' }]"
     />
-    <div class="sev-card">
+    <div>
       <EmptyState
         title="404 — Halaman tidak ditemukan"
         description="Periksa kembali alamat, atau kembali ke dasbor untuk melanjutkan."

@@ -19,22 +19,33 @@ class DispositionPolicy
 
     public function view(User $user, Disposition $disposition): bool
     {
-        return $user->hasRole('admin', 'staf_tu')
+        return $user->hasRole('admin', 'staf_tu', 'kepala_tu')
             || $disposition->from_user_id === $user->id
-            || $disposition->to_user_id === $user->id;
+            || ($disposition->to_user_id === $user->id && $disposition->forwarded_at !== null);
     }
 
     /**
-     * Only Staf TU creates dispositions, only on non-archived letters,
-     * only to active accounts.
+     * Kepala Sekolah creates dispositions only after Kepala TU verifies
+     * the incoming letter.
      */
     public function create(User $user, ?IncomingLetter $letter = null): bool
     {
-        if (! $user->hasRole('staf_tu')) {
+        if (! $user->hasRole('kepala_sekolah')) {
             return false;
         }
 
-        return $letter === null || $letter->status !== IncomingLetter::STATUS_ARCHIVED;
+        return $letter === null || in_array($letter->status, [
+            IncomingLetter::STATUS_VERIFIED,
+            IncomingLetter::STATUS_DISPOSED,
+            IncomingLetter::STATUS_IN_PROGRESS,
+        ], true);
+    }
+
+    public function forward(User $user, Disposition $disposition): bool
+    {
+        return $user->hasRole('kepala_tu')
+            && $disposition->status === Disposition::STATUS_PENDING
+            && $disposition->forwarded_at === null;
     }
 
     /**
@@ -45,7 +56,8 @@ class DispositionPolicy
     public function update(User $user, Disposition $disposition): bool
     {
         return $disposition->from_user_id === $user->id
-            && $disposition->status === Disposition::STATUS_PENDING;
+            && $disposition->status === Disposition::STATUS_PENDING
+            && $disposition->forwarded_at === null;
     }
 
     /**
@@ -55,6 +67,7 @@ class DispositionPolicy
     public function respond(User $user, Disposition $disposition): bool
     {
         return $disposition->to_user_id === $user->id
+            && $disposition->forwarded_at !== null
             && $disposition->status !== Disposition::STATUS_COMPLETED;
     }
 
@@ -64,6 +77,7 @@ class DispositionPolicy
     public function delete(User $user, Disposition $disposition): bool
     {
         return $disposition->from_user_id === $user->id
-            && $disposition->status === Disposition::STATUS_PENDING;
+            && $disposition->status === Disposition::STATUS_PENDING
+            && $disposition->forwarded_at === null;
     }
 }

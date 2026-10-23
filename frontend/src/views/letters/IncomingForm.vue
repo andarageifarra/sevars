@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
-import { createLetter, getLetter, updateLetter } from '@/api/letters'
+import { createLetter, getLetter, getNextIncomingAgenda, updateLetter } from '@/api/letters'
+import { listClassifications } from '@/api/archive'
 import AppButton from '@/components/AppButton.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
@@ -26,6 +27,8 @@ const form = ref({
   subject: '',
   description: '',
   priority: 'normal',
+  letter_nature: '',
+  classification_code_id: '',
 })
 
 const pickedFile = ref(null)
@@ -36,6 +39,25 @@ const formError = ref('')
 const saving = ref(false)
 const loading = ref(isEdit)
 const loadError = ref('')
+const agendaPreview = ref('')
+const classificationCodes = ref([])
+const classificationOptions = computed(() => {
+  const options = []
+  const visited = new Set()
+  const appendChildren = (parentId, depth) => {
+    for (const code of classificationCodes.value.filter((item) => (item.parent_id ?? null) === parentId)) {
+      if (visited.has(code.id)) continue
+      visited.add(code.id)
+      options.push({
+        value: String(code.id),
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}`,
+      })
+      appendChildren(code.id, depth + 1)
+    }
+  }
+  appendChildren(null, 0)
+  return options
+})
 
 function onFilesSelected(file) {
   pickedFile.value = file
@@ -55,6 +77,8 @@ async function loadExisting() {
       subject: letter.subject,
       description: letter.description ?? '',
       priority: letter.priority,
+      letter_nature: letter.letter_nature ?? '',
+      classification_code_id: String(letter.classification_code_id ?? letter.classification_code?.id ?? ''),
     }
     existingFile.value = letter.file ?? null
   } catch (error) {
@@ -67,6 +91,7 @@ async function loadExisting() {
 function buildFormData() {
   const fd = new FormData()
   for (const [key, value] of Object.entries(form.value)) {
+    if (key === 'registration_number') continue
     fd.append(key, value ?? '')
   }
   if (pickedFile.value) fd.append('file', pickedFile.value)
@@ -104,45 +129,45 @@ async function handleSubmit() {
 
 onMounted(() => {
   if (isEdit) loadExisting()
+  else getNextIncomingAgenda().then(({ data }) => { agendaPreview.value = data.data.registration_number }).catch(() => {})
+  listClassifications({ per_page: 100 }).then(({ data }) => { classificationCodes.value = data.data ?? [] }).catch(() => {})
 })
 </script>
 
 <template>
-  <div>
+  <div class="sev-page">
     <PageHeader
       :title="isEdit ? 'Ubah Surat Masuk' : 'Catat Surat Masuk'"
       :description="isEdit ? 'Perbarui catatan surat. Status dikendalikan oleh alur disposisi.' : 'Catat surat yang diterima sekolah beserta berkas pendukungnya.'"
       :breadcrumb="[
-        { label: 'SEVARS', to: '/app/dashboard' },
         { label: 'Surat Masuk', to: '/app/surat-masuk' },
         { label: isEdit ? 'Ubah' : 'Baru' },
       ]"
       :back-to="'/app/surat-masuk'"
     />
 
-    <div v-if="loading" class="sev-card sev-form__loading" aria-label="Memuat data surat">
+    <div v-if="loading" class="sev-form__loading" aria-label="Memuat data surat">
       <AppSkeleton height="2.5rem" />
       <AppSkeleton height="2.5rem" />
       <AppSkeleton height="5rem" />
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat data" :description="loadError">
         <template #action><AppButton variant="secondary" to="/app/surat-masuk">Kembali</AppButton></template>
       </EmptyState>
     </div>
 
-    <form v-else class="sev-card sev-form" novalidate @submit.prevent="handleSubmit">
+    <form v-else class="sev-doc-frame sev-form" novalidate @submit.prevent="handleSubmit">
+      <div class="sev-form__body">
       <div v-if="formError" class="sev-alert" role="alert">{{ formError }}</div>
 
       <div class="sev-form__grid">
-        <TextInput
-          v-model="form.registration_number"
-          label="Nomor registrasi / agenda"
-          placeholder="mis. REG-2026-0001"
-          required
-          :error="fieldErrors.registration_number || ''"
-        />
+        <div class="sev-field">
+          <span class="sev-field__label">Nomor agenda internal</span>
+          <p class="sev-doc-number">{{ isEdit ? form.registration_number : agendaPreview || 'Dibuat otomatis saat disimpan' }}</p>
+          <p class="sev-caption">Nomor agenda sekolah; berbeda dari nomor asli pada surat.</p>
+        </div>
         <TextInput
           v-model="form.letter_number"
           label="Nomor surat"
@@ -151,6 +176,17 @@ onMounted(() => {
           :error="fieldErrors.letter_number || ''"
         />
       </div>
+
+      <AppSelect
+        v-model="form.classification_code_id"
+        label="Klasifikasi urusan arsip"
+        hint="Opsional saat pencatatan; dapat dilengkapi saat surat diarsipkan."
+        :options="[
+          { value: '', label: 'Pilih klasifikasi arsip' },
+          ...classificationOptions,
+        ]"
+        :error="fieldErrors.classification_code_id || ''"
+      />
 
       <div class="sev-form__grid">
         <TextInput
@@ -165,6 +201,7 @@ onMounted(() => {
           label="Tanggal diterima"
           type="date"
           required
+          hint="Harus sama dengan atau setelah tanggal surat."
           :error="fieldErrors.received_date || ''"
         />
       </div>
@@ -200,9 +237,21 @@ onMounted(() => {
         ]"
         :error="fieldErrors.priority || ''"
       />
+      <AppSelect
+        v-model="form.letter_nature"
+        label="Sifat surat"
+        required
+        :options="[
+          { value: '', label: 'Pilih sifat surat' },
+          { value: 'very_urgent', label: 'Sangat Segera' },
+          { value: 'urgent', label: 'Segera' },
+          { value: 'confidential', label: 'Rahasia' },
+        ]"
+        :error="fieldErrors.letter_nature || ''"
+      />
 
       <div class="sev-form__file">
-        <p class="sev-field__label">Berkas pendukung (PDF/DOC/JPG, maks 10 MB)</p>
+        <p class="sev-field__label">Berkas pendukung (PDF, DOC/DOCX, JPG/JPEG, atau PNG · maks 10 MB)</p>
         <FileUploader
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
           :max-size-mb="10"
@@ -228,14 +277,16 @@ onMounted(() => {
           {{ isEdit ? 'Simpan perubahan' : 'Catat surat' }}
         </AppButton>
       </div>
+      </div>
     </form>
   </div>
 </template>
 
 <style scoped>
-.sev-form { padding: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-md); }
-.sev-form__loading { padding: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-md); }
-.sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
+.sev-form { overflow: hidden; }
+.sev-form__body { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-form__loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
 .sev-alert {
   margin: 0; padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-md); font-size: var(--text-sm);
@@ -250,10 +301,11 @@ onMounted(() => {
   border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: var(--space-sm) var(--space-md);
 }
-.sev-form__actions { display: flex; justify-content: flex-end; gap: var(--space-sm); flex-wrap: wrap; }
+.sev-form__actions { display: flex; justify-content: flex-end; gap: var(--space-xs); flex-wrap: wrap; }
 @media (max-width: 640px) {
   .sev-form__grid { grid-template-columns: 1fr; }
-  .sev-form { padding: var(--space-lg); }
-  .sev-form__actions > * { flex: 1 1 100%; }
+  .sev-form__body { padding: var(--space-md); }
+  .sev-form__actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .sev-form__actions > * { min-width: 0; }
 }
 </style>

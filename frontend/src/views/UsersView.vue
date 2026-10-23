@@ -25,6 +25,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import SearchInput from '@/components/SearchInput.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
+import { roleLabel as canonicalRoleLabel } from '@/layouts/nav'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 
@@ -45,14 +46,24 @@ const editor = ref({ open: false, id: null, form: blankForm(), errors: {}, savin
 const confirmState = ref({ open: false, mode: null, target: null, loading: false })
 
 const columns = [
-  { key: 'name', label: 'Nama' },
-  { key: 'email', label: 'Email' },
+  { key: 'name', label: 'Pengguna' },
   { key: 'role', label: 'Peran', align: 'center' },
   { key: 'status', label: 'Status', align: 'center' },
+  { key: 'position', label: 'Jabatan' },
 ]
 
-const ROLE_TONE = { admin: 'primary', staf_tu: 'info', kepala_sekolah: 'success' }
-const ROLE_LABEL = { admin: 'Admin', staf_tu: 'Staf TU', kepala_sekolah: 'Kepala Sekolah' }
+const pendingTotal = ref(null)
+const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '')
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada pengguna yang sesuai' : 'Belum ada pengguna'))
+const emptyDescription = computed(() => (
+  isFiltering.value
+    ? 'Tidak ada hasil — ubah filter.'
+    : 'Pengguna yang didaftarkan tercatat di sini.'
+))
+
+const ROLE_TONE = { admin: 'primary', staf_tu: 'info', kepala_tu: 'warning', kepala_sekolah: 'success' }
+const ROLE_LABEL = { admin: 'Admin', staf_tu: 'Staf TU', kepala_tu: 'Kepala TU', kepala_sekolah: 'Kepala Sekolah' }
+const roleName = (row) => ROLE_LABEL[row.role?.slug] ?? canonicalRoleLabel(row.role?.slug) ?? row.role?.name ?? '—'
 const STATUS_TONE = { pending: 'warning', active: 'success', suspended: 'danger', rejected: 'neutral' }
 const STATUS_LABEL = { pending: 'Menunggu', active: 'Aktif', suspended: 'Ditangguhkan', rejected: 'Ditolak' }
 
@@ -66,6 +77,7 @@ function blankForm() {
     nip: '',
     position: '',
     phone: '',
+    signature_image: null,
     status: 'active',
   }
 }
@@ -77,9 +89,13 @@ async function fetchUsers(page = 1) {
     const params = { page, per_page: 15 }
     if (search.value.trim()) params.search = search.value.trim()
     if (status.value) params.status = status.value
-    const { data } = await listUsers(params)
-    rows.value = data.data ?? []
-    meta.value = { ...meta.value, ...(data.meta ?? {}) }
+    const [listRes, pendingRes] = await Promise.all([
+      listUsers(params),
+      listUsers({ status: 'pending', per_page: 1 }),
+    ])
+    rows.value = listRes.data.data ?? []
+    meta.value = { ...meta.value, ...(listRes.data.meta ?? {}) }
+    pendingTotal.value = pendingRes.data.meta?.total ?? null
   } catch (error) {
     loadError.value = toApiError(error).message
   } finally {
@@ -117,6 +133,7 @@ function openEdit(row) {
       nip: row.nip ?? '',
       position: row.position ?? '',
       phone: row.phone ?? '',
+      signature_image: null,
       status: row.status,
     },
     errors: {},
@@ -130,16 +147,29 @@ async function handleSave() {
   editor.value.saving = true
   editor.value.errors = {}
   try {
-    const form = { ...editor.value.form }
-    form.role_id = Number(form.role_id)
-    if (!form.password) {
-      delete form.password
-      delete form.password_confirmation
-    }
     if (editor.value.id) {
+      const form = { ...editor.value.form }
+      delete form.signature_image
+      form.role_id = Number(form.role_id)
+      if (!form.password) {
+        delete form.password
+        delete form.password_confirmation
+      }
       await updateUser(editor.value.id, form)
       toast.success('Pengguna diperbarui.')
     } else {
+      const form = new FormData()
+      for (const [key, value] of Object.entries(editor.value.form)) {
+        if (key === 'signature_image') continue
+        if (value !== null && value !== undefined) form.append(key, String(value))
+      }
+      form.set('role_id', String(editor.value.form.role_id))
+      if (editor.value.form.signature_image) {
+        form.set('signature_image', editor.value.form.signature_image)
+      } else {
+        editor.value.errors = { signature_image: ['Tanda tangan wajib diunggah.'] }
+        return
+      }
       await createUser(form)
       toast.success('Pengguna dibuat.')
     }
@@ -237,25 +267,23 @@ onMounted(() => fetchUsers(1))
 </script>
 
 <template>
-  <div>
+  <div class="sev-page">
     <PageHeader
       title="Pengguna"
-      description="Kelola akun, persetujuan pendaftaran, dan status pengguna SEVARS."
-      :breadcrumb="[{ label: 'SEVARS', to: '/app/dashboard' }, { label: 'Pengguna' }]"
     >
       <template #actions>
         <AppButton variant="primary" @click="openCreate">Tambah Pengguna</AppButton>
       </template>
     </PageHeader>
 
-    <div class="sev-toolbar">
+    <div class="sev-toolbar" role="search">
       <SearchInput v-model="search" placeholder="Cari nama atau email…" @search="fetchUsers(1)" @clear="fetchUsers(1)" />
       <AppSelect
         v-model="status"
         label="Filter status"
         hide-label
+        placeholder="Semua status"
         :options="[
-          { value: '', label: 'Semua status' },
           { value: 'pending', label: 'Menunggu' },
           { value: 'active', label: 'Aktif' },
           { value: 'suspended', label: 'Ditangguhkan' },
@@ -264,12 +292,12 @@ onMounted(() => fetchUsers(1))
       />
     </div>
 
-    <div v-if="loading" class="sev-card sev-loading" aria-label="Memuat pengguna">
+    <div v-if="loading" class="sev-loading" aria-label="Memuat pengguna">
       <AppSkeleton height="1rem" />
       <AppSkeleton height="1rem" width="80%" />
     </div>
 
-    <div v-else-if="loadError" class="sev-card">
+    <div v-else-if="loadError">
       <EmptyState title="Gagal memuat data" :description="loadError">
         <template #action><AppButton variant="primary" @click="fetchUsers(meta.current_page)">Coba lagi</AppButton></template>
       </EmptyState>
@@ -279,15 +307,19 @@ onMounted(() => fetchUsers(1))
       <DataTable
         :columns="columns"
         :rows="rows"
-        empty-title="Belum ada pengguna"
-        empty-description="Pengguna yang didaftarkan akan tampil di sini."
+        :caption="pendingTotal !== null ? `${meta.total} staf · ${pendingTotal} menunggu` : `${meta.total} staf`"
+        :empty-title="emptyTitle"
+        :empty-description="emptyDescription"
       >
         <template #cell-name="{ row }">
-          {{ row.name }} <span v-if="row.id === myId" class="sev-you">(Anda)</span>
+          <span class="sev-idx-subject">
+            <strong>{{ row.name }} <span v-if="row.id === myId" class="sev-you">(Anda)</span></strong>
+            <small>{{ row.email }}</small>
+          </span>
         </template>
         <template #cell-role="{ row }">
           <StatusBadge :tone="ROLE_TONE[row.role?.slug] ?? 'neutral'">
-            {{ ROLE_LABEL[row.role?.slug] ?? row.role?.name }}
+            {{ roleName(row) }}
           </StatusBadge>
         </template>
         <template #cell-status="{ row }">
@@ -295,6 +327,7 @@ onMounted(() => fetchUsers(1))
             {{ STATUS_LABEL[row.status] ?? row.status }}
           </StatusBadge>
         </template>
+        <template #cell-position="{ row }">{{ row.position || '—' }}</template>
         <template #actions="{ row }">
           <div class="sev-row-actions">
             <AppButton
@@ -315,7 +348,8 @@ onMounted(() => fetchUsers(1))
             :title="row.name"
             :fields="[
               { key: 'email', label: 'Email', value: row.email },
-              { key: 'role', label: 'Peran', value: ROLE_LABEL[row.role?.slug] ?? '—' },
+              { key: 'role', label: 'Peran', value: roleName(row) },
+              { key: 'position', label: 'Jabatan', value: row.position || '—' },
               { key: 'status', label: 'Status', value: STATUS_LABEL[row.status] ?? row.status },
             ]"
           >
@@ -392,6 +426,16 @@ onMounted(() => fetchUsers(1))
           <TextInput v-model="editor.form.phone" label="Telepon (opsional)" :error="fieldError('phone')" />
         </div>
         <TextInput v-model="editor.form.position" label="Jabatan (opsional)" :error="fieldError('position')" />
+        <label v-if="!editor.id" class="sev-user-signature">
+          <span class="sev-field__label">Tanda tangan pengguna (PNG/JPG, maks. 2 MB) *</span>
+          <input
+            type="file"
+            accept="image/png,image/jpeg"
+            required
+            @change="editor.form.signature_image = $event.target.files?.[0] ?? null"
+          />
+          <span v-if="fieldError('signature_image')" class="sev-field__error" role="alert">{{ fieldError('signature_image') }}</span>
+        </label>
       </form>
       <template #footer>
         <AppButton variant="secondary" @click="editor.open = false">Batal</AppButton>
@@ -413,14 +457,18 @@ onMounted(() => fetchUsers(1))
 </template>
 
 <style scoped>
-.sev-toolbar { display: grid; grid-template-columns: 1fr 12rem; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.sev-toolbar { display: grid; grid-template-columns: 1fr 10rem; gap: var(--space-sm); }
 .sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-you { font-size: var(--text-xs); color: var(--text-muted); }
+.sev-you { font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--font-regular); }
+.sev-idx-subject { display: flex; flex-direction: column; min-width: 0; }
+.sev-idx-subject strong { font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--text-primary); overflow-wrap: anywhere; }
+.sev-idx-subject small { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
 .sev-row-actions { display: inline-flex; gap: 0.125rem; flex-wrap: wrap; justify-content: flex-end; }
 .sev-pagination-wrap { margin-top: var(--space-md); }
 .sev-modal-form { display: flex; flex-direction: column; gap: var(--space-md); }
+.sev-user-signature { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--text-sm); }
 .sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 @media (max-width: 640px) {
-  .sev-toolbar, .sev-form__grid { grid-template-columns: 1fr; }
+  .sev-form__grid { grid-template-columns: 1fr; }
 }
 </style>
