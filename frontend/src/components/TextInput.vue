@@ -12,6 +12,8 @@ const props = defineProps({
   required: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   autocomplete: { type: String, default: undefined },
+  pattern: { type: String, default: undefined },
+  title: { type: String, default: undefined },
 })
 
 defineEmits(['update:modelValue', 'blur'])
@@ -40,6 +42,8 @@ const describedBy = computed(() => {
       :required="required"
       :disabled="disabled"
       :autocomplete="autocomplete"
+      :pattern="pattern"
+      :title="title"
       :aria-invalid="error ? 'true' : undefined"
       :aria-describedby="describedBy"
       class="sev-field__control"

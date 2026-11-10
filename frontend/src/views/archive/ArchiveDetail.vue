@@ -193,12 +193,13 @@ watch(
 
         <section class="ws-group" aria-label="Penyimpanan dan retensi">
           <div class="ws-meta__row">
-            <p class="sev-meta-label">Kategori</p>
-            <p class="sev-meta-value">{{ archive.category?.name ?? '—' }}</p>
-          </div>
-          <div class="ws-meta__row">
-            <p class="sev-meta-label">Klasifikasi</p>
-            <p class="sev-meta-value">{{ archive.classification ? `${archive.classification.code} — ${archive.classification.title}` : '—' }}</p>
+            <p class="sev-meta-label">Kategori / klasifikasi</p>
+            <p class="sev-meta-value">
+              {{ archive.classification ? `${archive.classification.code} — ${archive.classification.title}` : archive.category?.name ?? '—' }}
+            </p>
+            <p v-if="archive.classification && archive.category" class="sev-caption">
+              Kategori lama: {{ archive.category.name }}
+            </p>
           </div>
           <div class="ws-meta__row">
             <p class="sev-meta-label">Jadwal Retensi</p>

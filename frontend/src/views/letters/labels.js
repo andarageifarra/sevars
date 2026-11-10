@@ -13,6 +13,12 @@ export const LETTER_PRIORITY = {
   urgent: { label: 'Segera', tone: 'danger' },
 }
 
+export const LETTER_NATURE = {
+  very_urgent: 'SS — Sangat segera',
+  urgent: 'S — Segera',
+  confidential: 'R — Rahasia',
+}
+
 export const DISPOSITION_STATUS = {
   pending: { label: 'Menunggu', tone: 'warning' },
   in_progress: { label: 'Diproses', tone: 'info' },

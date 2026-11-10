@@ -27,6 +27,8 @@ class ClassificationCodeResource extends JsonResource
             'code' => $this->code,
             'title' => $this->title,
             'description' => $this->description,
+            'is_active' => $this->is_active,
+            'children_count' => $this->whenCounted('children'),
             'archives_count' => $this->whenCounted('archives'),
             'retentions_count' => $this->whenCounted('retentions'),
             'created_at' => $this->created_at?->toIso8601String(),

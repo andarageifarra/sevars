@@ -34,9 +34,11 @@ class AuthController extends Controller
             'phone' => $request->input('phone'),
             'status' => User::STATUS_PENDING,
         ]);
-        $user->forceFill([
-            'signature_image_path' => $request->file('signature_image')->store('signature-images', 'public'),
-        ])->save();
+        if ($request->hasFile('signature_image')) {
+            $user->forceFill([
+                'signature_image_path' => $request->file('signature_image')->store('signature-images', 'public'),
+            ])->save();
+        }
 
         $user->load('role');
 

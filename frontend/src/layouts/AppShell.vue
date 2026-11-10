@@ -2,14 +2,21 @@
 import { computed } from 'vue'
 import { isApiLoading as apiLoading } from '@/api/client'
 import { RouterView } from 'vue-router'
+import SignaturePadModal from '@/components/SignaturePadModal.vue'
+import { useAuthStore } from '@/stores/auth'
 import AppTopbar from './AppTopbar.vue'
 
 const isApiLoading = computed(() => apiLoading.value)
+const auth = useAuthStore()
+const signatureRequired = computed(() => auth.isAuthenticated
+  && auth.hasRole('kepala_sekolah')
+  && !auth.user?.signature_image_url)
 </script>
 
 <template>
   <div class="sev-shell">
     <AppTopbar />
+    <SignaturePadModal :open="signatureRequired" required />
     <Transition name="sev-api-loading">
       <div v-if="isApiLoading" class="sev-api-loading" role="status" aria-live="polite">
         <div class="sev-api-loading__panel">

@@ -7,6 +7,7 @@ use App\Models\IncomingLetter;
 use App\Models\OutgoingLetter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -20,10 +21,18 @@ class ExportController extends Controller
         'urgent' => 'Segera',
     ];
 
+    private const LETTER_NATURE_CODES = [
+        'very_urgent' => 'SS',
+        'urgent' => 'S',
+        'confidential' => 'R',
+    ];
+
     private const INCOMING_STATUS_LABELS = [
         'registered' => 'Tercatat',
+        'verified' => 'Terverifikasi Kepala TU',
         'disposed' => 'Didisposisi',
         'in_progress' => 'Diproses',
+        'completed' => 'Selesai',
         'archived' => 'Diarsipkan',
     ];
 
@@ -64,15 +73,19 @@ class ExportController extends Controller
                 ->orWhere('subject', 'like', $search));
         }
 
-        foreach (['status', 'priority'] as $filter) {
-            if ($request->filled($filter)) {
-                $query->where($filter, $request->string($filter)->toString());
-            }
+        if ($request->filled('status')) {
+            $query->where('status', $request->string('status')->toString());
+        }
+        if ($request->filled('letter_nature')) {
+            $request->validate([
+                'letter_nature' => ['required', Rule::in(IncomingLetter::allowedLetterNatures())],
+            ]);
+            $query->where('letter_nature', $request->string('letter_nature')->toString());
         }
 
         $query->orderBy('received_date', 'desc');
 
-        $headers = ['No', 'No. Registrasi', 'No. Surat', 'Tgl. Surat', 'Tgl. Diterima', 'Pengirim', 'Perihal', 'Prioritas', 'Status', 'Pencatat', 'Kategori', 'Klasifikasi', 'Fase Arsip'];
+        $headers = ['No', 'Pengirim', 'No_surat_pengirim', 'tgl_surat_pengirim', 'tgl_diterima', 'no_agenda', 'ket (SS/S/R/DLL)', 'perihal', 'Status', 'Pencatat', 'Kategori', 'Klasifikasi', 'Fase Arsip'];
 
         $spreadsheet = $this->baseSheet('Surat Masuk', $headers);
         $sheet = $spreadsheet->getActiveSheet();
@@ -82,13 +95,13 @@ class ExportController extends Controller
             foreach ($letters as $letter) {
                 $sheet->fromArray([
                     $row - 1,
-                    $letter->registration_number,
+                    $letter->sender,
                     $letter->letter_number,
                     $letter->letter_date?->format('d-m-Y'),
                     $letter->received_date?->format('d-m-Y'),
-                    $letter->sender,
+                    $letter->registration_number,
+                    self::LETTER_NATURE_CODES[$letter->letter_nature] ?? '-',
                     $letter->subject,
-                    self::PRIORITY_LABELS[$letter->priority] ?? $letter->priority,
                     self::INCOMING_STATUS_LABELS[$letter->status] ?? $letter->status,
                     $letter->creator?->name,
                     $letter->archive?->category?->name,

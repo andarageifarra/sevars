@@ -30,7 +30,7 @@ export const NAV_SECTIONS = [
     label: 'Utama',
     items: [
       { to: '/app/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'staf_tu', 'kepala_tu', 'kepala_sekolah'] },
-      { to: '/app/perlu-tindakan', label: 'Perlu Tindakan', icon: ListChecks, roles: ['kepala_sekolah'] },
+      { to: '/app/perlu-tindakan', label: 'Perlu Tindakan', icon: ListChecks, roles: ['staf_tu', 'kepala_tu', 'kepala_sekolah'] },
     ],
   },
   {

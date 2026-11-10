@@ -62,6 +62,16 @@ class IncomingLetter extends Model
     }
 
     /**
+     * Values printed as SS/S/R on the incoming control card.
+     *
+     * @return list<string>
+     */
+    public static function allowedLetterNatures(): array
+    {
+        return ['very_urgent', 'urgent', 'confidential'];
+    }
+
+    /**
      * User-controlled fields. Status and file metadata are system-managed.
      *
      * @var list<string>

@@ -34,6 +34,10 @@ export function uploadSignatureImage(id, signatureImage) {
   return client.post(`/users/${id}/signature-image`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
 }
 
+export function saveSignatureData(id, signatureData) {
+  return client.post(`/users/${id}/signature-image`, { signature_data: signatureData })
+}
+
 export function deleteProfilePhoto(id) {
   return client.delete(`/users/${id}/profile-photo`)
 }

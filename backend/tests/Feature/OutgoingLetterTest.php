@@ -122,6 +122,63 @@ class OutgoingLetterTest extends TestCase
         $response->assertJsonPath('data.template_name', $template->name);
     }
 
+    public function test_template_draft_saves_template_fields_and_additional_content_separately_and_in_order(): void
+    {
+        $template = $this->template();
+        $classificationCode = $this->classificationCode();
+        Sanctum::actingAs($this->staf);
+
+        $response = $this->postJson('/api/v1/outgoing-letters', [
+            'classification_code_id' => $classificationCode->id,
+            'subject' => 'Surat tugas',
+            'priority' => 'important',
+            'security_classification' => 'T',
+            'template_id' => $template->id,
+            'placeholder_values' => ['nama' => 'Budi', 'tanggal' => '12 Januari 2026'],
+            'content' => 'Catatan tambahan operator.',
+            'introductory_text' => 'Sehubungan dengan kegiatan sekolah.',
+            'closing_text' => 'Demikian untuk diperhatikan.',
+            'recipient_name' => 'Siti Aminah',
+            'recipient_position' => 'Direktur',
+            'recipient_institution' => 'PT Contoh',
+            'recipient_address' => 'Jalan Merdeka 1',
+            'recipient_alignment' => 'right',
+            'attachment_note' => '1 berkas',
+        ])->assertCreated();
+
+        $letter = $response->json('data');
+        $this->assertSame("Menugaskan Budi pada 12 Januari 2026.\n\nCatatan tambahan operator.", $letter['content']);
+        $this->assertSame([
+            'nama' => 'Budi',
+            'tanggal' => '12 Januari 2026',
+        ], $letter['placeholder_values']);
+        $this->assertSame('Sehubungan dengan kegiatan sekolah.', $letter['introductory_text']);
+        $this->assertSame('Demikian untuk diperhatikan.', $letter['closing_text']);
+        $this->assertSame('Siti Aminah', $letter['recipient_name']);
+        $this->assertSame('Direktur', $letter['recipient_position']);
+        $this->assertSame('PT Contoh', $letter['recipient_institution']);
+        $this->assertSame('Jalan Merdeka 1', $letter['recipient_address']);
+        $this->assertSame('right', $letter['recipient_alignment']);
+        $this->assertSame('1 berkas', $letter['attachment_note']);
+        $this->assertSame($classificationCode->id, $letter['classification_code_id']);
+        $this->assertSame('important', $letter['priority']);
+        $this->assertSame('T', $letter['security_classification']);
+
+        $this->assertDatabaseHas('outgoing_letters', [
+            'id' => $letter['id'],
+            'content' => "Menugaskan Budi pada 12 Januari 2026.\n\nCatatan tambahan operator.",
+            'recipient_name' => 'Siti Aminah',
+            'recipient_position' => 'Direktur',
+            'recipient_institution' => 'PT Contoh',
+            'recipient_address' => 'Jalan Merdeka 1',
+            'recipient_alignment' => 'right',
+            'attachment_note' => '1 berkas',
+            'classification_code_id' => $classificationCode->id,
+            'priority' => 'important',
+            'security_classification' => 'T',
+        ]);
+    }
+
     public function test_unknown_placeholder_key_rejected(): void
     {
         $template = $this->template();

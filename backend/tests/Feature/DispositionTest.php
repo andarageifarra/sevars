@@ -66,6 +66,33 @@ class DispositionTest extends TestCase
         $this->getJson("/api/v1/incoming-letters/{$letter->id}/dispositions")->assertUnauthorized();
     }
 
+    public function test_only_kepala_tu_sees_pending_dispositions_that_need_forwarding(): void
+    {
+        $letter = $this->letter();
+        $toForward = Disposition::factory()->create([
+            'incoming_letter_id' => $letter->id,
+            'from_user_id' => $this->kepala->id,
+            'to_user_id' => $this->staf->id,
+            'status' => Disposition::STATUS_PENDING,
+        ]);
+        Disposition::factory()->create([
+            'incoming_letter_id' => $letter->id,
+            'from_user_id' => $this->kepala->id,
+            'to_user_id' => $this->staf->id,
+            'status' => Disposition::STATUS_PENDING,
+            'forwarded_at' => now(),
+        ]);
+
+        Sanctum::actingAs($this->kepalaTu);
+        $this->getJson('/api/v1/dispositions/for-forwarding')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $toForward->id);
+
+        Sanctum::actingAs($this->staf);
+        $this->getJson('/api/v1/dispositions/for-forwarding')->assertForbidden();
+    }
+
     public function test_staf_cannot_create_disposition_before_principal_review(): void
     {
         $letter = $this->letter();
@@ -110,6 +137,71 @@ class DispositionTest extends TestCase
             'from_user_id' => $this->kepala->id,
             'to_user_id' => $this->staf->id,
         ]);
+    }
+
+    public function test_kepala_can_create_excel_style_multi_unit_and_instruction_disposition(): void
+    {
+        $this->assertSame([
+            'wmm' => 'WMM',
+            'kesiswaan' => 'Kesiswaan',
+            'kurikulum' => 'Kurikulum',
+            'sarana_prasarana' => 'Sarana Prasarana',
+            'hubin_humas' => 'Hubin/Humas',
+            'kepala_tu' => 'Kepala TU',
+            'bp_bk' => 'BP/BK',
+            'ketua_program' => 'Ketua Program',
+        ], Disposition::allowedTargetUnits());
+        $this->assertSame([
+            'Proses lebih lanjut',
+            'Koordinasi/Konfirmasikan',
+            'Masuk ke arsip',
+            'Diskusikan dengan Kepala Sekolah',
+            'Berikan surat jawaban',
+        ], Disposition::allowedInstructions());
+
+        $letter = $this->verifiedLetter();
+        Sanctum::actingAs($this->kepala);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'assignments' => [
+                ['target_unit' => 'wmm', 'to_user_id' => $this->staf->id],
+                ['target_unit' => 'kurikulum', 'to_user_id' => $this->kepalaTu->id],
+            ],
+            'instructions' => [
+                'Proses lebih lanjut',
+                'Koordinasi/Konfirmasikan',
+            ],
+            'instruction_note' => 'Koordinasikan sebelum menjawab.',
+        ])->assertCreated()
+            ->assertJsonPath('data.target_unit', 'wmm')
+            ->assertJsonPath('data.instructions.0', 'Proses lebih lanjut')
+            ->assertJsonPath('data.instructions.1', 'Koordinasi/Konfirmasikan')
+            ->assertJsonCount(2, 'items');
+
+        $this->assertDatabaseCount('dispositions', 2);
+        $rows = Disposition::where('incoming_letter_id', $letter->id)->orderBy('id')->get();
+        $this->assertSame($rows[0]->batch_id, $rows[1]->batch_id);
+        $this->assertSame(['Proses lebih lanjut', 'Koordinasi/Konfirmasikan'], $rows[0]->instructions);
+        $this->assertSame('wmm', $rows[0]->target_unit);
+        $this->assertSame('kurikulum', $rows[1]->target_unit);
+        $this->assertSame(IncomingLetter::STATUS_DISPOSED, $letter->fresh()->status);
+    }
+
+    public function test_multi_disposition_rejects_duplicate_or_unknown_excel_options(): void
+    {
+        $letter = $this->verifiedLetter();
+        Sanctum::actingAs($this->kepala);
+
+        $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'assignments' => [
+                ['target_unit' => 'wmm', 'to_user_id' => $this->staf->id],
+                ['target_unit' => 'wmm', 'to_user_id' => $this->kepalaTu->id],
+            ],
+            'instructions' => ['Proses lebih lanjut', 'Instruksi di luar Excel'],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['assignments.1.target_unit', 'instructions.1']);
+
+        $this->assertDatabaseMissing('dispositions', ['incoming_letter_id' => $letter->id]);
     }
 
     public function test_kepala_users_can_view_incoming_registry(): void

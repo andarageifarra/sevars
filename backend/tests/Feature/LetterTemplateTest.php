@@ -7,6 +7,7 @@ use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
 use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\LetterTemplateSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -27,9 +28,9 @@ class LetterTemplateTest extends TestCase
         parent::setUp();
         $this->seed(RoleSeeder::class);
 
-        $this->admin = $this->makeUser(Role::ADMIN, 'admin@example.com');
-        $this->staf = $this->makeUser(Role::STAF_TU, 'staf@example.com');
-        $this->kepala = $this->makeUser(Role::KEPALA_SEKOLAH, 'kepala@example.com');
+        $this->admin = $this->makeUser(Role::ADMIN, 'admin.sevars@gmail.com');
+        $this->staf = $this->makeUser(Role::STAF_TU, 'staf.sevars@gmail.com');
+        $this->kepala = $this->makeUser(Role::KEPALA_SEKOLAH, 'kepala.sevars@gmail.com');
     }
 
     private function makeUser(string $roleSlug, string $email): User
@@ -97,6 +98,55 @@ class LetterTemplateTest extends TestCase
             'name' => 'Undangan',
             'body' => 'Yth. {{penerima}}',
         ])->assertForbidden();
+    }
+
+    public function test_all_official_templates_are_seeded_without_sample_letters(): void
+    {
+        $this->makeUser(Role::ADMIN, 'andarageifarra@gmail.com');
+        $this->makeUser(Role::STAF_TU, 'kikisaputra@gmail.com');
+
+        $this->seed(LetterTemplateSeeder::class);
+        $this->seed(LetterTemplateSeeder::class);
+        $this->assertSame(23, LetterTemplate::whereNotNull('metadata->official_template_key')->count());
+        $this->assertDatabaseMissing('outgoing_letters', ['registration_number' => 'SEED-OUT-0001']);
+        $this->assertSame(
+            'Peraturan Gubernur Jawa Barat Nomor 50 Tahun 2018',
+            LetterTemplate::where('name', 'Surat Undangan')->firstOrFail()->metadata['legal_reference']
+        );
+
+        $invitation = LetterTemplate::where('name', 'Surat Undangan')->firstOrFail();
+        $this->assertStringStartsWith('Dengan hormat, kami mengundang Saudara', $invitation->body);
+        $this->assertStringNotContainsString('Surat Undangan', $invitation->body);
+
+        Sanctum::actingAs($this->staf);
+        $created = $this->postJson('/api/v1/outgoing-letters', [
+            'subject' => 'Undangan rapat',
+            'classification_code_id' => ClassificationCode::factory()->create()->id,
+            'template_id' => $invitation->id,
+            'placeholder_values' => [
+                'hari_tanggal' => 'Senin, 27 Oktober 2026',
+                'pukul' => '09.00',
+                'tempat' => 'Aula',
+                'acara' => 'Rapat koordinasi',
+                'kontak_konfirmasi' => 'Tata Usaha',
+            ],
+        ])->assertCreated();
+
+        $this->assertStringContainsString('Senin, 27 Oktober 2026', $created->json('data.content'));
+        $this->assertStringContainsString('Acara: Rapat koordinasi', $created->json('data.content'));
+        $this->assertStringNotContainsString('Surat Undangan', $created->json('data.content'));
+    }
+
+    public function test_template_list_honors_per_page_for_complete_library(): void
+    {
+        $this->makeUser(Role::ADMIN, 'andarageifarra@gmail.com');
+        $this->makeUser(Role::STAF_TU, 'kikisaputra@gmail.com');
+        $this->seed(LetterTemplateSeeder::class);
+        Sanctum::actingAs($this->staf);
+
+        $this->getJson('/api/v1/letter-templates?per_page=100')->assertOk()
+            ->assertJsonCount(23, 'data')
+            ->assertJsonPath('meta.per_page', 100);
     }
 
     public function test_deleting_template_preserves_letter_snapshot(): void

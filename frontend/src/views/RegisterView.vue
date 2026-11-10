@@ -21,16 +21,15 @@ const fieldErrors = ref({})
 const formError = ref('')
 const loading = ref(false)
 const registeredEmail = ref('')
-const signatureImage = ref(null)
-
-function onSignatureSelected(event) {
-  signatureImage.value = event.target.files?.[0] ?? null
-}
 
 async function handleRegister() {
   if (loading.value) return
   fieldErrors.value = {}
   formError.value = ''
+  if (!/^[A-Z0-9._%+-]+@gmail\.com$/i.test(form.value.email.trim())) {
+    fieldErrors.value.email = 'Gunakan alamat email aktif yang berakhiran @gmail.com.'
+    return
+  }
   loading.value = true
 
   try {
@@ -42,8 +41,6 @@ async function handleRegister() {
     if (form.value.nip.trim()) payload.append('nip', form.value.nip.trim())
     if (form.value.position.trim()) payload.append('position', form.value.position.trim())
     if (form.value.phone.trim()) payload.append('phone', form.value.phone.trim())
-    if (signatureImage.value) payload.append('signature_image', signatureImage.value)
-
     const { data } = await apiRegister(payload)
     registeredEmail.value = data?.data?.email ?? form.value.email.trim()
   } catch (error) {
@@ -100,8 +97,11 @@ async function handleRegister() {
         v-model="form.email"
         label="Email"
         type="email"
-        placeholder="nama@smkn11.sch.id"
+        placeholder="nama@gmail.com"
         autocomplete="email"
+        pattern="[A-Za-z0-9._%+-]+@[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm]"
+        title="Gunakan alamat email yang berakhiran @gmail.com."
+        hint="Gunakan alamat Gmail aktif."
         required
         :error="fieldErrors.email || ''"
       />
@@ -150,17 +150,6 @@ async function handleRegister() {
         :error="fieldErrors.position || ''"
       />
 
-      <label class="sev-signature-field">
-        <span class="sev-field__label">Tanda tangan (PNG/JPG, maks. 2 MB) <strong aria-hidden="true">*</strong></span>
-        <input
-          type="file"
-          accept="image/png,image/jpeg"
-          required
-          @change="onSignatureSelected"
-        />
-        <span v-if="fieldErrors.signature_image" class="sev-field__error" role="alert">{{ fieldErrors.signature_image }}</span>
-      </label>
-
       <AppButton type="submit" variant="primary" block :loading="loading" class="sev-btn-submit">
         <UserPlus aria-hidden="true" /> Daftar Sekarang
       </AppButton>
@@ -190,7 +179,6 @@ async function handleRegister() {
   grid-template-columns: 1fr 1fr;
   gap: 0.7rem;
 }
-.sev-signature-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--text-sm); }
 
 /* Alert Error */
 .sev-alert {

@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { createOutgoingLetter, getNextOutgoingNumbers, getOutgoingLetter, getTemplate, listTemplates, updateOutgoingLetter } from '@/api/outgoing'
-import { listClassifications } from '@/api/archive'
+import { listAllClassifications } from '@/api/archive'
 import AppButton from '@/components/AppButton.vue'
+import ClassificationPicker from '@/components/ClassificationPicker.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import AppTextarea from '@/components/AppTextarea.vue'
@@ -12,9 +13,6 @@ import EmptyState from '@/components/EmptyState.vue'
 import OutgoingLetterSheet from '@/components/OutgoingLetterSheet.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TextInput from '@/components/TextInput.vue'
-import { useToastStore } from '@/stores/toast'
-
-const toast = useToastStore()
 
 const route = useRoute()
 const router = useRouter()
@@ -41,31 +39,17 @@ const form = ref({
 const templates = ref([])
 const templateId = ref('')
 const selectedTemplate = ref(null)
+const templateLoading = ref(false)
 const placeholderValues = ref({})
+let templateLoadSequence = 0
 const classificationCodes = ref([])
-const classificationOptions = computed(() => {
-  const options = []
-  const visited = new Set()
-  const appendChildren = (parentId, depth) => {
-    for (const code of classificationCodes.value.filter((item) => (item.parent_id ?? null) === parentId)) {
-      if (visited.has(code.id)) continue
-      visited.add(code.id)
-      options.push({
-        value: String(code.id),
-        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}`,
-      })
-      appendChildren(code.id, depth + 1)
-    }
-  }
-  appendChildren(null, 0)
-  return options
-})
 const numberPreview = ref(null)
 const attachments = ref([])
 const existingAttachments = ref([])
 
 const fieldErrors = ref({})
 const formError = ref('')
+const formElement = ref(null)
 const saving = ref(false)
 const loading = ref(isEdit || true)
 const loadError = ref('')
@@ -76,6 +60,22 @@ const templateOptions = computed(() => [
     .filter((t) => t.status === 'active')
     .map((t) => ({ value: String(t.id), label: t.name })),
 ])
+
+function placeholderLabel(key) {
+  const words = key.toLowerCase().split('_').filter(Boolean)
+  const acronyms = { nip: 'NIP', spd: 'SPD' }
+  const conjunctions = new Set(['dan', 'yang', 'di', 'ke', 'dengan', 'untuk'])
+  const label = words.map((word, index) => {
+    if (acronyms[word]) return acronyms[word]
+    if (index > 0 && conjunctions.has(word)) return word
+    return `${word.charAt(0).toUpperCase()}${word.slice(1)}`
+  }).join(' ')
+
+  return label
+    .replace(/^Hari Tanggal$/, 'Hari dan tanggal')
+    .replace(/^Waktu Tempat$/, 'Waktu dan tempat')
+    .replace(/^Pangkat Golongan$/, 'Pangkat/golongan')
+}
 
 const previewContent = computed(() => {
   let body = form.value.content
@@ -101,17 +101,26 @@ async function loadTemplates() {
 }
 
 async function loadTemplateDetail() {
+  const sequence = ++templateLoadSequence
+  formError.value = ''
   selectedTemplate.value = null
   placeholderValues.value = {}
+  templateLoading.value = false
   if (!templateId.value) return
+  templateLoading.value = true
   try {
     const { data } = await getTemplate(templateId.value)
+    if (sequence !== templateLoadSequence) return
     selectedTemplate.value = data.data
     const values = {}
     for (const key of selectedTemplate.value.placeholders ?? []) values[key] = ''
     placeholderValues.value = values
   } catch (error) {
-    toast.error(toApiError(error).message)
+    if (sequence === templateLoadSequence) {
+      formError.value = toApiError(error).message
+    }
+  } finally {
+    if (sequence === templateLoadSequence) templateLoading.value = false
   }
 }
 
@@ -159,6 +168,19 @@ async function handleSubmit() {
   if (saving.value) return
   fieldErrors.value = {}
   formError.value = ''
+  const firstInvalidField = formElement.value?.querySelector(':invalid')
+  if (firstInvalidField) {
+    firstInvalidField.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    firstInvalidField.focus({ preventScroll: true })
+    firstInvalidField.reportValidity()
+    return
+  }
+  if (!isEdit && templateId.value && (
+    templateLoading.value || String(selectedTemplate.value?.id ?? '') !== String(templateId.value)
+  )) {
+    formError.value = 'Tunggu sampai detail template selesai dimuat, lalu coba simpan kembali.'
+    return
+  }
   saving.value = true
   try {
     if (isEdit) {
@@ -171,7 +193,6 @@ async function handleSubmit() {
         for (const [key, value] of Object.entries(placeholderValues.value)) {
           payload.append(`placeholder_values[${key}]`, value ?? '')
         }
-        payload.set('content', previewContent.value)
       } else {
         payload.set('content', form.value.content)
       }
@@ -185,12 +206,25 @@ async function handleSubmit() {
         Object.entries(apiError.errors || {}).map(([key, messages]) => [key, messages?.[0] ?? 'Tidak valid.']),
       )
       formError.value = 'Periksa kembali isian formulir.'
+      await nextTick()
+      focusFirstInvalidField()
     } else {
       formError.value = apiError.message
     }
   } finally {
     saving.value = false
   }
+}
+
+function focusFirstInvalidField() {
+  const invalidField = formElement.value?.querySelector('.has-error, [aria-invalid="true"]')
+  if (!invalidField) return
+  const control = invalidField.matches('input, select, textarea, button, [tabindex]')
+    ? invalidField
+    : invalidField.querySelector('input, select, textarea, button, [tabindex]')
+  const target = control ?? invalidField
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  target.focus({ preventScroll: true })
 }
 
 function buildFormData() {
@@ -209,8 +243,7 @@ function onAttachmentsSelected(event) {
 
 onMounted(async () => {
   try {
-    const { data } = await listClassifications({ per_page: 100 })
-    classificationCodes.value = data.data ?? []
+    classificationCodes.value = await listAllClassifications({ active_only: true })
   } catch {
     classificationCodes.value = []
   }
@@ -224,7 +257,6 @@ onMounted(async () => {
   <div class="sev-page">
     <PageHeader
       :title="isEdit ? 'Ubah Draf Surat' : 'Buat Surat Keluar'"
-      description="Draf hanya dapat diubah sebelum masuk tahap persetujuan."
       :breadcrumb="[
         { label: 'Surat Keluar', to: '/app/surat-keluar' },
         { label: isEdit ? 'Ubah' : 'Baru' },
@@ -244,7 +276,7 @@ onMounted(async () => {
       </EmptyState>
     </div>
 
-    <form v-else class="sev-doc-frame sev-form" novalidate @submit.prevent="handleSubmit">
+    <form ref="formElement" v-else class="sev-doc-frame sev-form" novalidate @submit.prevent="handleSubmit">
       <div class="sev-outgoing-layout">
       <div class="sev-form__body">
       <div v-if="formError" class="sev-alert" role="alert">{{ formError }}</div>
@@ -253,42 +285,50 @@ onMounted(async () => {
         v-if="!isEdit"
         v-model="templateId"
         label="Template surat"
-        hint="Pilih jenis dan format surat terlebih dahulu; isian template akan ditampilkan di bawah."
         :options="templateOptions"
         :error="fieldErrors.template_id || ''"
       />
 
-      <div v-if="!isEdit && selectedTemplate" class="sev-placeholders">
-        <p class="sev-field__label">Isian template: {{ selectedTemplate.name }}</p>
-        <div class="sev-form__grid">
-          <TextInput
-            v-for="key in selectedTemplate.placeholders ?? []"
-            :key="key"
-            v-model="placeholderValues[key]"
-            :label="key"
-            :placeholder="`Isi ${key}…`"
-          />
+      <div class="sev-number-section">
+        <div class="sev-number-preview">
+          <span class="sev-field__label">Nomor surat resmi (otomatis)</span>
+          <p class="sev-doc-number">{{ isEdit ? '—' : numberPreview?.letter_number || '—' }}</p>
+          <p class="sev-caption">Dibuat berdasarkan klasifikasi arsip dan tingkat keamanan yang dipilih.</p>
         </div>
-        <p v-if="fieldErrors.placeholder_values" class="sev-field__error" role="alert">{{ fieldErrors.placeholder_values }}</p>
-      </div>
-
-      <div class="sev-form__grid">
-        <div class="sev-field">
-          <span class="sev-field__label">Nomor agenda internal</span>
-          <p class="sev-doc-number">{{ isEdit ? form.registration_number : numberPreview?.registration_number || 'Pilih klasifikasi untuk pratinjau' }}</p>
-          <p class="sev-caption">Nomor agenda sekolah; berbeda dari nomor naskah dinas.</p>
-        </div>
+        <ClassificationPicker
+          v-model="form.classification_code_id"
+          label="Klasifikasi urusan arsip"
+          required
+          :classifications="classificationCodes"
+          :error="fieldErrors.classification_code_id || ''"
+        />
         <AppSelect
-          v-model="form.priority"
-          label="Prioritas"
+          v-model="form.security_classification"
+          label="Tingkat keamanan naskah"
           :options="[
-            { value: 'normal', label: 'Biasa' },
-            { value: 'important', label: 'Penting' },
-            { value: 'urgent', label: 'Segera' },
+            { value: 'B', label: 'Biasa / terbuka' },
+            { value: 'T', label: 'Terbatas' },
+            { value: 'R', label: 'Rahasia' },
+            { value: 'SR', label: 'Sangat rahasia' },
           ]"
-          :error="fieldErrors.priority || ''"
         />
       </div>
+
+      <TextInput
+        v-model="form.attachment_note"
+        label="Lampiran"
+        placeholder="Contoh: 1 berkas"
+        :error="fieldErrors.attachment_note || ''"
+      />
+      <label class="sev-field" :class="{ 'has-error': fieldErrors.attachments || Object.keys(fieldErrors).some((key) => key.startsWith('attachments.')) }">
+        <span class="sev-field__label">Berkas lampiran (PDF, DOCX, JPG, PNG; maks. 10 MB/berkas)</span>
+        <input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple @change="onAttachmentsSelected">
+        <span v-if="attachments.length" class="sev-caption">{{ attachments.map((file) => file.name).join(', ') }}</span>
+        <span v-else-if="existingAttachments.length" class="sev-caption">
+          Terlampir: {{ existingAttachments.map((file) => file.name).join(', ') }}
+        </span>
+        <span v-if="fieldErrors.attachments" class="sev-field__error" role="alert">{{ fieldErrors.attachments }}</span>
+      </label>
 
       <TextInput
         v-model="form.subject"
@@ -299,8 +339,7 @@ onMounted(async () => {
       />
 
       <fieldset class="sev-recipient-fields">
-        <legend class="sev-field__label">Alamat dalam (Kepada Yth.)</legend>
-        <p class="sev-caption">“Yth.” hanya ditampilkan jika nama orang dan jabatan diisi bersama.</p>
+        <legend class="sev-field__label">Alamat tujuan (Kepada Yth.)</legend>
         <TextInput v-model="form.recipient_name" label="Nama penerima" :error="fieldErrors.recipient_name || ''" />
         <TextInput v-model="form.recipient_position" label="Jabatan penerima" :error="fieldErrors.recipient_position || ''" />
         <TextInput v-model="form.recipient_institution" label="Nama perusahaan/instansi" :error="fieldErrors.recipient_institution || ''" />
@@ -316,45 +355,32 @@ onMounted(async () => {
         />
       </fieldset>
 
-      <AppSelect
-        v-model="form.classification_code_id"
-        label="Klasifikasi urusan arsip"
-        required
-        :allow-empty="false"
-        hint="Wajib dipilih karena menjadi bagian nomor surat resmi saat diterbitkan."
-        :options="[
-          { value: '', label: 'Pilih klasifikasi arsip' },
-          ...classificationOptions,
-        ]"
-        :error="fieldErrors.classification_code_id || ''"
-      />
-      <AppSelect
-        v-model="form.security_classification"
-        label="Tingkat keamanan naskah"
-        :options="[
-          { value: 'B', label: 'Biasa / terbuka' },
-          { value: 'T', label: 'Terbatas' },
-          { value: 'R', label: 'Rahasia' },
-          { value: 'SR', label: 'Sangat rahasia' },
-        ]"
-      />
-      <div v-if="!isEdit && numberPreview" class="sev-number-preview">
-        <span class="sev-field__label">Pratinjau nomor naskah dinas saat diterbitkan</span>
-        <p class="sev-doc-number">{{ numberPreview.letter_number }}</p>
-      </div>
-
       <AppTextarea
         v-model="form.introductory_text"
-        label="Kalimat pembuka / pengantar (opsional)"
-        placeholder="Contoh: Sehubungan dengan..."
+        label="Pembuka (opsional)"
         :rows="3"
         :error="fieldErrors.introductory_text || ''"
       />
+
+      <div v-if="!isEdit && selectedTemplate" class="sev-placeholders" :class="{ 'has-error': Object.keys(fieldErrors).some((key) => key.startsWith('placeholder_values')) }">
+        <p class="sev-field__label">Isian template (bagian isi surat)</p>
+        <p v-if="templateLoading" class="sev-caption" role="status">Memuat isian template…</p>
+        <div class="sev-form__grid">
+          <TextInput
+            v-for="key in selectedTemplate.placeholders ?? []"
+            :key="key"
+            v-model="placeholderValues[key]"
+            :label="placeholderLabel(key)"
+            :placeholder="`Masukkan ${placeholderLabel(key).toLowerCase()}…`"
+          />
+        </div>
+        <p v-if="fieldErrors.placeholder_values" class="sev-field__error" role="alert">{{ fieldErrors.placeholder_values }}</p>
+      </div>
+
       <AppTextarea
         v-model="form.content"
-        :label="templateId && !isEdit ? 'Tambahan isi surat (opsional)' : 'Isi surat'"
-        :hint="templateId && !isEdit ? 'Teks ini akan ditambahkan setelah isi template.' : ''"
-        :placeholder="templateId && !isEdit ? 'Tambahkan paragraf setelah isi template…' : 'Tulis isi surat…'"
+        :label="templateId && !isEdit ? 'Tambahan isi surat (opsional)' : 'Isi / body surat'"
+        :placeholder="templateId && !isEdit ? 'Tambahan paragraf…' : 'Tulis isi surat…'"
         :rows="6"
         :required="!templateId || isEdit"
         :error="fieldErrors.content || ''"
@@ -362,27 +388,28 @@ onMounted(async () => {
 
       <AppTextarea
         v-model="form.closing_text"
-        label="Kalimat penutup (opsional)"
-        placeholder="Tuliskan kalimat penutup sebelum salam resmi."
+        label="Penutup (opsional)"
         :rows="3"
         :error="fieldErrors.closing_text || ''"
       />
 
-      <TextInput
-        v-model="form.attachment_note"
-        label="Keterangan lampiran"
-        placeholder="Contoh: 1 berkas"
-        :error="fieldErrors.attachment_note || ''"
-      />
-      <label class="sev-field">
-        <span class="sev-field__label">Berkas lampiran (PDF, DOCX, JPG, PNG; maks. 10 MB/berkas)</span>
-        <input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple @change="onAttachmentsSelected">
-        <span v-if="attachments.length" class="sev-caption">{{ attachments.map((file) => file.name).join(', ') }}</span>
-        <span v-else-if="existingAttachments.length" class="sev-caption">
-          Terlampir: {{ existingAttachments.map((file) => file.name).join(', ') }}
-        </span>
-        <span v-if="fieldErrors.attachments" class="sev-field__error" role="alert">{{ fieldErrors.attachments }}</span>
-      </label>
+      <fieldset class="sev-additional-fields">
+        <legend class="sev-field__label">Informasi internal</legend>
+        <div class="sev-field">
+          <span class="sev-field__label">Nomor agenda internal</span>
+          <p class="sev-doc-number">{{ isEdit ? form.registration_number : numberPreview?.registration_number || '—' }}</p>
+        </div>
+        <AppSelect
+          v-model="form.priority"
+          label="Prioritas"
+          :options="[
+            { value: 'normal', label: 'Biasa' },
+            { value: 'important', label: 'Penting' },
+            { value: 'urgent', label: 'Segera' },
+          ]"
+          :error="fieldErrors.priority || ''"
+        />
+      </fieldset>
 
       <div class="sev-form__actions">
         <AppButton variant="secondary" to="/app/surat-keluar">Batal</AppButton>
@@ -394,7 +421,7 @@ onMounted(async () => {
       <aside class="sev-form-preview" aria-label="Pratinjau surat langsung">
         <OutgoingLetterSheet
           :registration-number="isEdit ? form.registration_number : numberPreview?.registration_number"
-          :letter-number="numberPreview?.letter_number"
+          :letter-number="isEdit ? '' : numberPreview?.letter_number"
           :subject="form.subject"
           :content="previewContent"
           :introductory-text="form.introductory_text"

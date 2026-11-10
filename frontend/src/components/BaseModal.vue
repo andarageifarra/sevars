@@ -7,6 +7,7 @@ const props = defineProps({
   title: { type: String, default: '' },
   size: { type: String, default: 'md' },
   persistent: { type: Boolean, default: false },
+  showClose: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['close'])
@@ -54,7 +55,7 @@ onBeforeUnmount(() => {
             <p class="sev-modal__kicker">SEVARS · Dokumen</p>
             <h2 class="sev-modal__title"><slot name="title">{{ title }}</slot></h2>
           </div>
-          <button type="button" class="sev-modal__close" aria-label="Tutup dialog" @click="$emit('close')">
+          <button v-if="showClose" type="button" class="sev-modal__close" aria-label="Tutup dialog" @click="$emit('close')">
             <X aria-hidden="true" />
           </button>
         </div>

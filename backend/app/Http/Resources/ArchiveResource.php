@@ -24,17 +24,17 @@ class ArchiveResource extends JsonResource
                 $this->relationLoaded('archivable') && $this->archivable !== null,
                 fn () => $this->letterSummary()
             ),
-            'category' => $this->whenLoaded('category', fn () => [
+            'category' => $this->whenLoaded('category', fn () => $this->category === null ? null : [
                 'id' => $this->category->id,
                 'name' => $this->category->name,
                 'code' => $this->category->code,
             ]),
-            'classification' => $this->whenLoaded('classificationCode', fn () => [
+            'classification' => $this->whenLoaded('classificationCode', fn () => $this->classificationCode === null ? null : [
                 'id' => $this->classificationCode->id,
                 'code' => $this->classificationCode->code,
                 'title' => $this->classificationCode->title,
             ]),
-            'retention' => $this->whenLoaded('retention', fn () => [
+            'retention' => $this->whenLoaded('retention', fn () => $this->retention === null ? null : [
                 'id' => $this->retention->id,
                 'name' => $this->retention->name,
                 'status' => $this->retention->status,
@@ -47,7 +47,7 @@ class ArchiveResource extends JsonResource
             'archived_at' => $this->archived_at?->toIso8601String(),
             'expires_at' => $this->expires_at?->toDateString(),
             'notes' => $this->notes,
-            'archiver' => $this->whenLoaded('archiver', fn () => [
+            'archiver' => $this->whenLoaded('archiver', fn () => $this->archiver === null ? null : [
                 'id' => $this->archiver->id,
                 'name' => $this->archiver->name,
             ]),

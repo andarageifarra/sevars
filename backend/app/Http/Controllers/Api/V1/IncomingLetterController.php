@@ -22,6 +22,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class IncomingLetterController extends Controller
@@ -63,6 +64,13 @@ class IncomingLetterController extends Controller
 
         if ($request->filled('priority')) {
             $query->where('priority', $request->string('priority')->toString());
+        }
+
+        if ($request->filled('letter_nature')) {
+            $request->validate([
+                'letter_nature' => ['required', Rule::in(IncomingLetter::allowedLetterNatures())],
+            ]);
+            $query->where('letter_nature', $request->string('letter_nature')->toString());
         }
 
         $sortable = ['received_date', 'letter_date', 'created_at'];

@@ -3,7 +3,6 @@
 namespace Database\Seeders;
 
 use App\Models\Category;
-use App\Models\ClassificationCode;
 use App\Models\Retention;
 use Illuminate\Database\Seeder;
 
@@ -23,20 +22,10 @@ class ArchiveMasterSeeder extends Seeder
             Category::updateOrCreate(['name' => $category['name']], $category);
         }
 
-        $umum = ClassificationCode::updateOrCreate(
-            ['code' => 'UM.01'],
-            ['title' => 'Surat-menyurat umum', 'description' => 'Korespondensi administratif umum.']
-        );
-
-        ClassificationCode::updateOrCreate(
-            ['code' => 'KP.02'],
-            ['title' => 'Penugasan pegawai', 'description' => 'Surat tugas dan penugasan.']
-        );
-
         Retention::updateOrCreate(
             ['name' => 'Jadwal Retensi Umum (5 tahun)'],
             [
-                'classification_code_id' => $umum->id,
+                'classification_code_id' => null,
                 'active_years' => 2,
                 'inactive_years' => 3,
                 'status' => Retention::STATUS_ACTIVE,

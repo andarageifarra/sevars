@@ -14,7 +14,9 @@ use App\Services\ActivityLogger;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 
 class DispositionController extends Controller
 {
@@ -50,6 +52,24 @@ class DispositionController extends Controller
         ]);
     }
 
+    public function forForwarding(Request $request): JsonResponse
+    {
+        Gate::authorize('forwardAny', Disposition::class);
+
+        $dispositions = Disposition::query()
+            ->where('status', Disposition::STATUS_PENDING)
+            ->whereNull('forwarded_at')
+            ->with(['incomingLetter', 'fromUser'])
+            ->orderByRaw('due_at IS NULL')
+            ->orderBy('due_at')
+            ->orderByDesc('id')
+            ->get();
+
+        return response()->json([
+            'data' => DispositionResource::collection($dispositions),
+        ]);
+    }
+
     public function show(Disposition $disposition): JsonResponse
     {
         Gate::authorize('view', $disposition);
@@ -63,52 +83,71 @@ class DispositionController extends Controller
 
     public function store(StoreDispositionRequest $request, IncomingLetter $incoming_letter): JsonResponse
     {
-        $disposition = new Disposition([
-            'instruction' => $request->string('instruction')->toString(),
-            'instruction_note' => $request->input('instruction_note'),
-            'target_unit' => $request->string('target_unit')->toString(),
-            'due_at' => $request->date('due_at'),
-        ]);
+        $validated = $request->validated();
+        $assignments = $validated['assignments'] ?? [[
+            'target_unit' => $validated['target_unit'],
+            'to_user_id' => $validated['to_user_id'],
+        ]];
+        $instructions = $validated['instructions'] ?? [$validated['instruction']];
+        $batchId = (string) Str::uuid();
+        $dispositions = DB::transaction(function () use ($assignments, $instructions, $validated, $request, $incoming_letter, $batchId) {
+            $items = collect($assignments)->map(function (array $assignment) use ($instructions, $validated, $request, $incoming_letter, $batchId) {
+                $disposition = new Disposition([
+                    'instruction' => $instructions[0],
+                    'instructions' => $instructions,
+                    'instruction_note' => $validated['instruction_note'] ?? null,
+                    'target_unit' => $assignment['target_unit'],
+                    'due_at' => $validated['due_at'] ?? null,
+                    'batch_id' => $batchId,
+                ]);
+                $disposition->forceFill([
+                    'incoming_letter_id' => $incoming_letter->id,
+                    'from_user_id' => $request->user()->id,
+                    'to_user_id' => $assignment['to_user_id'],
+                    'status' => Disposition::STATUS_PENDING,
+                    'forwarded_at' => null,
+                    'forwarded_by' => null,
+                ])->save();
 
-        // Ownership and workflow state are system-managed, never mass-assigned.
-        $disposition->forceFill([
-            'incoming_letter_id' => $incoming_letter->id,
-            'from_user_id' => $request->user()->id,
-            'to_user_id' => $request->integer('to_user_id'),
-            'status' => Disposition::STATUS_PENDING,
-            'forwarded_at' => null,
-            'forwarded_by' => null,
-        ])->save();
+                return $disposition;
+            });
 
-        if (in_array($incoming_letter->status, [
-            IncomingLetter::STATUS_REGISTERED,
-            IncomingLetter::STATUS_VERIFIED,
-        ], true)) {
-            $incoming_letter->forceFill(['status' => IncomingLetter::STATUS_DISPOSED])->save();
-        }
+            if (in_array($incoming_letter->status, [
+                IncomingLetter::STATUS_REGISTERED,
+                IncomingLetter::STATUS_VERIFIED,
+            ], true)) {
+                $incoming_letter->forceFill(['status' => IncomingLetter::STATUS_DISPOSED])->save();
+            }
 
-        $disposition->load(['fromUser', 'toUser']);
+            return $items;
+        });
 
-        ActivityLogger::log('dispositions.create', $disposition, "Disposisi ke {$disposition->toUser->name} dibuat.");
-        NotificationService::sendToRole(
-            Role::KEPALA_TU,
-            'disposition.assigned',
-            'Disposisi menunggu diteruskan',
-            "Disposisi surat {$incoming_letter->registration_number} perlu diteruskan ke {$disposition->target_unit}.",
-            $disposition,
-            $request->user()->id,
-        );
+        $dispositions->each(function (Disposition $disposition) use ($incoming_letter, $request): void {
+            $disposition->load(['fromUser', 'toUser']);
+            ActivityLogger::log('dispositions.create', $disposition, "Disposisi ke {$disposition->toUser->name} dibuat.");
+            NotificationService::sendToRole(
+                Role::KEPALA_TU,
+                'disposition.assigned',
+                'Disposisi menunggu diteruskan',
+                "Disposisi surat {$incoming_letter->registration_number} perlu diteruskan ke {$disposition->target_unit}.",
+                $disposition,
+                $request->user()->id,
+            );
+        });
 
         return response()->json([
-            'message' => 'Disposisi dibuat.',
-            'data' => new DispositionResource($disposition),
+            'message' => $dispositions->count() > 1 ? 'Disposisi dibuat untuk unit yang dipilih.' : 'Disposisi dibuat.',
+            'data' => new DispositionResource($dispositions->first()),
+            'items' => $dispositions->map(fn (Disposition $disposition) => (new DispositionResource($disposition))->resolve($request))->values(),
         ], 201);
     }
 
     public function update(UpdateDispositionRequest $request, Disposition $disposition): JsonResponse
     {
+        $instructions = $request->input('instructions', [$request->string('instruction')->toString()]);
         $disposition->update([
-            'instruction' => $request->string('instruction')->toString(),
+            'instruction' => $instructions[0],
+            'instructions' => $instructions,
             'instruction_note' => $request->input('instruction_note'),
             'due_at' => $request->date('due_at'),
         ]);

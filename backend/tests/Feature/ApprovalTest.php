@@ -94,12 +94,47 @@ class ApprovalTest extends TestCase
             'classification_code_id' => $letter->classification_code_id,
             'archived_by' => $this->staf->id,
         ]);
-        Storage::disk('local')->assertExists("outgoing-letters/final/v2/{$letter->id}.pdf");
+        Storage::disk('local')->assertExists("outgoing-letters/final/v4/{$letter->id}.pdf");
         $this->assertDatabaseHas('outgoing_letter_approvals', [
             'outgoing_letter_id' => $letter->id,
             'approver_id' => $this->kepala->id,
             'decision' => 'approved',
         ]);
+    }
+
+    public function test_electronic_signing_rejects_missing_signature_until_user_draws_one(): void
+    {
+        $letter = $this->reviewedLetter();
+        $this->kepala->forceFill([
+            'signature_image_path' => null,
+            'signature_image_data' => null,
+        ])->save();
+        Sanctum::actingAs($this->kepala);
+
+        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/tte", [
+            'password' => 'password',
+            'signature_type' => 'electronic',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('signature_image');
+
+        $this->assertSame(OutgoingLetter::STATUS_REVIEWED, $letter->fresh()->status);
+    }
+
+    public function test_wet_signing_does_not_require_a_digital_canvas_signature(): void
+    {
+        $letter = $this->reviewedLetter();
+        $this->kepala->forceFill([
+            'signature_image_path' => null,
+            'signature_image_data' => null,
+        ])->save();
+        Sanctum::actingAs($this->kepala);
+
+        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/tte", [
+            'password' => 'password',
+            'signature_type' => 'wet',
+        ])->assertOk()
+            ->assertJsonPath('data.status', OutgoingLetter::STATUS_APPROVED)
+            ->assertJsonPath('data.signature_type', 'wet');
     }
 
     public function test_wet_signature_requires_pdf_upload_and_does_not_create_tte_qr(): void
@@ -235,7 +270,7 @@ class ApprovalTest extends TestCase
         $previewBytes = $preview->streamedContent();
         $this->assertSame($previewBytes, $download->streamedContent());
         $this->assertStringStartsWith('%PDF-', $previewBytes);
-        Storage::disk('local')->assertExists("outgoing-letters/final/v2/{$letter->id}.pdf");
+        Storage::disk('local')->assertExists("outgoing-letters/final/v4/{$letter->id}.pdf");
 
         $this->getJson("/api/v1/outgoing-letters/{$letter->id}/qr")
             ->assertOk()

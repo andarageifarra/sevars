@@ -19,7 +19,11 @@ class ClassificationCodeController extends Controller
         Gate::authorize('viewAny', ClassificationCode::class);
 
         $query = ClassificationCode::with(['parent:id,code,title'])
-            ->withCount(['archives', 'retentions']);
+            ->withCount(['archives', 'retentions', 'children']);
+
+        if ($request->boolean('active_only')) {
+            $query->where('is_active', true);
+        }
 
         if ($request->filled('search')) {
             $search = '%'.$request->string('search')->toString().'%';
@@ -38,7 +42,7 @@ class ClassificationCodeController extends Controller
     public function store(StoreClassificationCodeRequest $request): JsonResponse
     {
         $code = ClassificationCode::create($request->validated());
-        $code->load('parent:id,code,title');
+        $code->load('parent:id,code,title')->loadCount(['archives', 'retentions', 'children']);
 
         ActivityLogger::log('classifications.create', $code, "Klasifikasi {$code->code} dibuat.");
 
@@ -52,7 +56,7 @@ class ClassificationCodeController extends Controller
     {
         Gate::authorize('view', ClassificationCode::class);
         $classification_code->load(['parent:id,code,title'])
-            ->loadCount(['archives', 'retentions']);
+            ->loadCount(['archives', 'retentions', 'children']);
 
         return response()->json([
             'data' => new ClassificationCodeResource($classification_code),
@@ -62,7 +66,7 @@ class ClassificationCodeController extends Controller
     public function update(UpdateClassificationCodeRequest $request, ClassificationCode $classification_code): JsonResponse
     {
         $classification_code->update($request->validated());
-        $classification_code->load('parent:id,code,title');
+        $classification_code->load('parent:id,code,title')->loadCount(['archives', 'retentions', 'children']);
 
         ActivityLogger::log('classifications.update', $classification_code, "Klasifikasi {$classification_code->code} diperbarui.");
 

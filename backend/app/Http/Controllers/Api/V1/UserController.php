@@ -92,9 +92,11 @@ class UserController extends Controller
             ...collect($validated)->except('signature_image')->all(),
             'status' => $request->input('status', User::STATUS_ACTIVE),
         ]);
-        $user->forceFill([
-            'signature_image_path' => $request->file('signature_image')->store('signature-images', 'public'),
-        ])->save();
+        if ($request->hasFile('signature_image')) {
+            $user->forceFill([
+                'signature_image_path' => $request->file('signature_image')->store('signature-images', 'public'),
+            ])->save();
+        }
 
         // Approval metadata is system-managed, never mass-assigned.
         $user->forceFill([
@@ -167,18 +169,33 @@ class UserController extends Controller
     {
         Gate::authorize('update', $user);
         $validated = $request->validate([
-            'signature_image' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
+            'signature_data' => ['required', 'string', 'max:1400000', 'regex:/^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/'],
         ]);
 
-        $newPath = $validated['signature_image']->store('signature-images', 'public');
-        if ($user->signature_image_path) {
+        $prefix = 'data:image/png;base64,';
+        $imageBytes = base64_decode(substr($validated['signature_data'], strlen($prefix)), true);
+        $isPng = $imageBytes !== false
+            && strlen($imageBytes) >= 24
+            && substr($imageBytes, 0, 8) === "\x89PNG\r\n\x1a\n"
+            && substr($imageBytes, 12, 4) === 'IHDR';
+        if (! $isPng || strlen($imageBytes) > 1024 * 1024) {
+            return response()->json([
+                'message' => 'Gambar tanda tangan tidak valid.',
+                'errors' => ['signature_data' => ['Gunakan gambar PNG valid berukuran maksimal 1 MB.']],
+            ], 422);
+        }
+
+        if ($user->signature_image_path !== null) {
             Storage::disk('public')->delete($user->signature_image_path);
         }
-        $user->forceFill(['signature_image_path' => $newPath])->save();
+        $user->forceFill([
+            'signature_image_data' => $validated['signature_data'],
+            'signature_image_path' => null,
+        ])->save();
         $user->load('role');
 
         return response()->json([
-            'message' => 'Tanda tangan akun diperbarui.',
+            'message' => 'Tanda tangan digital disimpan pada profil.',
             'data' => new UserResource($user),
         ]);
     }

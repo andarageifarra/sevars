@@ -1,11 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { listCategories, listClassifications, listRetentions } from '@/api/archive'
+import { ref, watch } from 'vue'
+import { listAllClassifications, listRetentions } from '@/api/archive'
 import { toApiError } from '@/api/client'
 import AppButton from '@/components/AppButton.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppTextarea from '@/components/AppTextarea.vue'
 import BaseModal from '@/components/BaseModal.vue'
+import ClassificationPicker from '@/components/ClassificationPicker.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -15,61 +16,22 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'submit'])
 
-const categories = ref([])
 const classifications = ref([])
 const retentions = ref([])
-const categoryId = ref('')
 const classificationId = ref('')
 const retentionId = ref('')
 const notes = ref('')
 const optionsLoaded = ref(false)
 const optionsError = ref('')
-const categoryOptions = computed(() => {
-  const options = []
-  const visited = new Set()
-  const appendChildren = (parentId, depth) => {
-    for (const category of categories.value.filter((item) => (item.parent_id ?? null) === parentId)) {
-      if (visited.has(category.id)) continue
-      visited.add(category.id)
-      options.push({
-        value: String(category.id),
-        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${category.name}`,
-      })
-      appendChildren(category.id, depth + 1)
-    }
-  }
-  appendChildren(null, 0)
-  return options
-})
-const classificationOptions = computed(() => {
-  const options = []
-  const visited = new Set()
-  const appendChildren = (parentId, depth) => {
-    for (const code of classifications.value.filter((item) => (item.parent_id ?? null) === parentId)) {
-      if (visited.has(code.id)) continue
-      visited.add(code.id)
-      options.push({
-        value: String(code.id),
-        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}`,
-      })
-      appendChildren(code.id, depth + 1)
-    }
-  }
-  appendChildren(null, 0)
-  return options
-})
-
 async function ensureOptions() {
   if (optionsLoaded.value) return
   optionsError.value = ''
   try {
-    const [cats, codes, rets] = await Promise.all([
-      listCategories({ per_page: 100 }),
-      listClassifications({ per_page: 100 }),
+    const [codes, rets] = await Promise.all([
+      listAllClassifications({ active_only: true }),
       listRetentions({ per_page: 100 }),
     ])
-    categories.value = cats.data.data ?? []
-    classifications.value = codes.data.data ?? []
+    classifications.value = codes
     retentions.value = (rets.data.data ?? []).filter((r) => r.status === 'active')
     optionsLoaded.value = true
   } catch (error) {
@@ -81,7 +43,6 @@ watch(
   () => props.open,
   (value) => {
     if (!value) return
-    categoryId.value = ''
     classificationId.value = ''
     retentionId.value = ''
     notes.value = ''
@@ -91,7 +52,6 @@ watch(
 
 function handleSubmit() {
   emit('submit', {
-    category_id: categoryId.value || null,
     classification_code_id: classificationId.value || null,
     retention_id: retentionId.value || null,
     notes: notes.value || null,
@@ -115,16 +75,11 @@ function fieldError(errors, key) {
         Gagal memuat pilihan metadata arsip: {{ optionsError }}
         <AppButton variant="ghost" size="sm" @click="ensureOptions">Coba muat ulang pilihan</AppButton>
       </div>
-      <AppSelect
-        v-model="categoryId"
-        label="Kategori (opsional)"
-        :options="[{ value: '', label: 'Tanpa kategori' }, ...categoryOptions]"
-        :error="fieldError(errors, 'category_id')"
-      />
-      <AppSelect
+      <ClassificationPicker
         v-model="classificationId"
-        label="Klasifikasi (opsional)"
-        :options="[{ value: '', label: 'Tanpa klasifikasi' }, ...classificationOptions]"
+        label="Kategori / klasifikasi arsip"
+        hint="Pilih bertingkat dari pokok masalah hingga klasifikasi yang sesuai."
+        :classifications="classifications"
         :error="fieldError(errors, 'classification_code_id')"
       />
       <AppSelect

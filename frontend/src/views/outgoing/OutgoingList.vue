@@ -141,7 +141,6 @@ onMounted(() => fetchLetters(1))
         <template #cell-subject="{ row }">
           <span class="sev-idx-subject">
             <strong>{{ row.subject }}</strong>
-            <small>{{ row.template_name || row.template?.name || 'Naskah bebas' }}</small>
           </span>
         </template>
         <template #cell-created_at="{ row }">{{ formatDateId(row.created_at) }}</template>

@@ -34,17 +34,20 @@ const isKepala = computed(() => auth.hasRole('kepala_sekolah'))
 /** Unified "needs me" count for the section heading. */
 const actionCount = computed(() => {
   if (summary.value?.scope === 'admin') return summary.value.users?.pending ?? 0
+  if (summary.value?.scope === 'kepala_tu') {
+    return (summary.value.dispositions_to_forward ?? 0)
+      + (summary.value.dispositions_actionable_to_me ?? 0)
+      + (summary.value.my_pending_signatures ?? 0)
+  }
   if (summary.value?.scope === 'kepala_sekolah') {
-    return (summary.value.dispositions_to_me?.pending ?? 0)
+    return (summary.value.dispositions_actionable_to_me ?? 0)
       + (summary.value.approval_queue ?? 0)
       + (summary.value.my_pending_signatures ?? 0)
   }
   if (summary.value?.scope === 'staf_tu') {
-    return (summary.value.incoming_letters?.registered ?? 0)
-      + (summary.value.incoming_letters?.disposed ?? 0)
-      + (summary.value.outgoing_letters?.draft ?? 0)
+    return (summary.value.outgoing_letters?.draft ?? 0)
       + (summary.value.outgoing_letters?.rejected ?? 0)
-      + (summary.value.dispositions_assigned_to_me ?? 0)
+      + (summary.value.dispositions_actionable_to_me ?? 0)
       + (summary.value.my_pending_signatures ?? 0)
   }
   return 0
@@ -59,13 +62,15 @@ const outgoingTotal = computed(() => summary.value?.outgoing_letters?.total ?? 0
 const processingTotal = computed(() => summary.value?.outgoing_letters?.in_review ?? 0)
 const primaryAction = computed(() => isAdmin.value
   ? { label: 'Tinjau pengguna', to: '/app/pengguna' }
-  : isKepala.value
+  : isKepala.value || auth.hasRole('kepala_tu', 'staf_tu')
     ? { label: 'Buka daftar tindakan', to: '/app/perlu-tindakan' }
     : { label: 'Lihat surat masuk', to: '/app/surat-masuk' })
 const roleHint = computed(() => isAdmin.value
   ? 'Pantau akun, aktivitas, dan kelengkapan arsip sekolah.'
   : isKepala.value
     ? 'Tinjau surat yang menunggu arahan dan persetujuan Anda.'
+    : auth.hasRole('kepala_tu')
+      ? 'Teruskan disposisi kepada unit terkait dan tindak lanjuti tugas yang masuk.'
     : 'Catat surat, lanjutkan disposisi, dan rapikan dokumen sekolah.')
 
 const monthlyChartData = computed(() => ({
@@ -158,6 +163,7 @@ function formatRecordedDate(value) {
 
 const archiveSummary = computed(() => summary.value?.archives ?? { active: 0, inactive: 0, expired: 0 })
 const archiveTotal = computed(() => archiveSummary.value.active + archiveSummary.value.inactive + archiveSummary.value.expired)
+const archiveBreakdown = computed(() => summary.value?.archive_breakdown ?? {})
 
 async function loadDashboard() {
   loading.value = true
@@ -209,13 +215,13 @@ onMounted(loadDashboard)
 
     <template v-else>
       <section class="sev-dashboard-stats" aria-label="Ringkasan dokumen">
-        <StatCard label="Surat Masuk" :value="incomingTotal" hint="Perlu ditindaklanjuti" tone="primary">
+        <StatCard label="Surat Masuk" :value="incomingTotal" hint="Total semua tahap" tone="primary">
           <template #icon><Inbox aria-hidden="true" /></template>
         </StatCard>
-        <StatCard label="Surat Keluar" :value="outgoingTotal" hint="Draf dan berjalan" tone="info">
+        <StatCard label="Surat Keluar" :value="outgoingTotal" hint="Total semua tahap" tone="info">
           <template #icon><FileText aria-hidden="true" /></template>
         </StatCard>
-        <StatCard label="Perlu Tindakan" :value="actionCount" hint="Menunggu perhatian" tone="warning">
+        <StatCard label="Perlu Tindakan" :value="actionCount" hint="Tugas sesuai peran Anda" tone="warning">
           <template #icon><Clock3 aria-hidden="true" /></template>
         </StatCard>
         <StatCard label="Sedang Diproses" :value="processingTotal" hint="Dalam alur kerja" tone="success">
@@ -326,6 +332,38 @@ onMounted(loadDashboard)
               <span class="sev-dash-archive__track"><i class="is-expired" :style="{ width: `${archiveTotal ? archiveSummary.expired / archiveTotal * 100 : 0}%` }" /></span>
             </div>
           </div>
+          <details v-if="archiveBreakdown.incoming || archiveBreakdown.outgoing" class="sev-dash-archive__breakdown">
+            <summary>Rincian menurut kategori dan klasifikasi</summary>
+            <div v-for="(kind, key) in { incoming: 'Surat masuk', outgoing: 'Surat keluar' }" :key="key" class="sev-dash-archive__group">
+              <strong>{{ kind }}</strong>
+              <template v-for="item in archiveBreakdown[key]?.by_category ?? []" :key="`category-${key}-${item.category_id ?? 'none'}-${item.label}`">
+                <router-link
+                  v-if="item.category_id"
+                  :to="{ path: '/app/arsip', query: { category_id: item.category_id } }"
+                  class="sev-dash-archive__breakdown-link"
+                  :style="{ paddingInlineStart: `${0.65 + item.depth * 0.8}rem` }"
+                >
+                  <span>{{ item.label }}</span><span>{{ item.count }}</span>
+                </router-link>
+                <div v-else class="sev-dash-archive__breakdown-link">
+                  <span>{{ item.label }}</span><span>{{ item.count }}</span>
+                </div>
+              </template>
+              <template v-for="item in archiveBreakdown[key]?.by_classification ?? []" :key="`classification-${key}-${item.classification_code_id ?? 'none'}`">
+                <router-link
+                  v-if="item.classification_code_id"
+                  :to="{ path: '/app/arsip', query: { classification_code_id: item.classification_code_id } }"
+                  class="sev-dash-archive__breakdown-link"
+                  :style="{ paddingInlineStart: `${0.65 + item.depth * 0.8}rem` }"
+                >
+                  <span>{{ item.label }}</span><span>{{ item.count }}</span>
+                </router-link>
+                <div v-else class="sev-dash-archive__breakdown-link">
+                  <span>{{ item.label }}</span><span>{{ item.count }}</span>
+                </div>
+              </template>
+            </div>
+          </details>
           <router-link to="/app/arsip" class="sev-dash-panel__link">Buka arsip <ArrowRight aria-hidden="true" /></router-link>
         </section>
       </aside>
@@ -339,6 +377,12 @@ onMounted(loadDashboard)
 
 <style scoped>
 .sev-dash { gap: var(--space-lg); }
+.sev-dash-archive__breakdown { margin: 0.75rem 0; border-top: 1px solid var(--divider); padding-top: 0.65rem; }
+.sev-dash-archive__breakdown summary { cursor: pointer; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--font-bold); }
+.sev-dash-archive__group { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.65rem; }
+.sev-dash-archive__group > strong { color: var(--text-muted); font-size: var(--text-xs); }
+.sev-dash-archive__breakdown-link { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.25rem 0.35rem; border-radius: var(--radius-sm); color: var(--text-secondary); font-size: var(--text-xs); text-decoration: none; }
+.sev-dash-archive__breakdown-link:hover { background: var(--surface-muted); color: var(--text-primary); }
 .sev-masthead { padding: 0.25rem 0 1rem; border-bottom: 0; }
 .sev-masthead::after { display: none; }
 .sev-masthead__title { margin-top: 0.2rem; font-size: clamp(1.55rem, 3vw, 2rem); }

@@ -17,7 +17,7 @@ import SearchInput from '@/components/SearchInput.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
-import { LETTER_STATUS, LETTER_PRIORITY, formatDateId } from './labels'
+import { LETTER_NATURE, LETTER_STATUS, formatDateId } from './labels'
 
 const auth = useAuthStore()
 const toast = useToastStore()
@@ -31,11 +31,11 @@ const loading = ref(true)
 const loadError = ref('')
 const search = ref('')
 const status = ref('')
-const priority = ref('')
+const letterNatureFilter = ref('')
 
 const confirmDelete = ref({ open: false, target: null, loading: false })
 
-const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '' || priority.value !== '')
+const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '' || letterNatureFilter.value !== '')
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat yang sesuai' : 'Belum ada surat masuk'))
 const emptyDescription = computed(() => (
   isFiltering.value
@@ -44,10 +44,14 @@ const emptyDescription = computed(() => (
 ))
 
 const columns = [
+  { key: 'agenda_sequence', label: 'No.' },
+  { key: 'sender', label: 'Pengirim' },
   { key: 'letter_number', label: 'Nomor Surat' },
-  { key: 'subject', label: 'Perihal' },
   { key: 'letter_date', label: 'Tgl. Surat' },
-  { key: 'received_date', label: 'Diterima' },
+  { key: 'received_date', label: 'Tgl. diterima' },
+  { key: 'registration_number', label: 'No. Agenda' },
+  { key: 'letter_nature', label: 'Ket.' },
+  { key: 'subject', label: 'Perihal' },
   { key: 'status', label: 'Status', align: 'center' },
 ]
 
@@ -58,7 +62,7 @@ async function fetchLetters(page = 1) {
     const params = { page, per_page: 15 }
     if (search.value.trim()) params.search = search.value.trim()
     if (status.value) params.status = status.value
-    if (priority.value) params.priority = priority.value
+    if (letterNatureFilter.value) params.letter_nature = letterNatureFilter.value
     const { data } = await listLetters(params)
     rows.value = data.data ?? []
     meta.value = { ...meta.value, ...(data.meta ?? {}) }
@@ -73,7 +77,7 @@ function onSearch() {
   fetchLetters(1)
 }
 
-watch([status, priority], () => fetchLetters(1))
+watch([status, letterNatureFilter], () => fetchLetters(1))
 
 function goDetail(id) {
   router.push(`/app/surat-masuk/${id}`)
@@ -141,14 +145,14 @@ onMounted(() => fetchLetters(1))
         ]"
       />
       <AppSelect
-        v-model="priority"
-        label="Filter prioritas"
+        v-model="letterNatureFilter"
+        label="Filter sifat surat"
         hide-label
-        placeholder="Semua prioritas"
+        placeholder="Semua sifat"
         :options="[
-          { value: 'normal', label: 'Biasa' },
-          { value: 'important', label: 'Penting' },
-          { value: 'urgent', label: 'Segera' },
+          { value: 'very_urgent', label: 'SS — Sangat segera' },
+          { value: 'urgent', label: 'S — Segera' },
+          { value: 'confidential', label: 'R — Rahasia' },
         ]"
       />
     </div>
@@ -174,20 +178,17 @@ onMounted(() => fetchLetters(1))
         :empty-description="emptyDescription"
       >
         <template #cell-letter_number="{ row }">
-          <span class="sev-idx-number">
-            <span class="sev-doc-number">{{ row.letter_number }}</span>
-            <small class="sev-idx-reg">{{ row.registration_number }}</small>
-          </span>
+          <span class="sev-doc-number">{{ row.letter_number }}</span>
         </template>
+        <template #cell-agenda_sequence="{ row }">{{ row.agenda_sequence ?? '—' }}</template>
+        <template #cell-sender="{ row }">{{ row.sender }}</template>
+        <template #cell-registration_number="{ row }"><span class="sev-doc-number">{{ row.registration_number }}</span></template>
+        <template #cell-letter_nature="{ row }">{{ LETTER_NATURE[row.letter_nature] ?? '—' }}</template>
         <template #cell-letter_date="{ row }">{{ formatDateId(row.letter_date) }}</template>
         <template #cell-received_date="{ row }">{{ formatDateId(row.received_date) }}</template>
         <template #cell-subject="{ row }">
           <span class="sev-idx-subject">
             <strong>{{ row.subject }}</strong>
-            <small class="sev-idx-sender">{{ row.sender }}</small>
-            <small v-if="row.priority && row.priority !== 'normal'" class="sev-idx-priority" :class="`is-${row.priority}`">
-              {{ LETTER_PRIORITY[row.priority]?.label ?? row.priority }}
-            </small>
           </span>
         </template>
         <template #cell-status="{ row }">
@@ -216,8 +217,11 @@ onMounted(() => fetchLetters(1))
             :title="row.letter_number"
             :fields="[
               { key: 'sender', label: 'Pengirim', value: row.sender },
+              { key: 'agenda', label: 'No. Agenda', value: row.registration_number },
+              { key: 'letter_date', label: 'Tgl. surat', value: formatDateId(row.letter_date) },
               { key: 'subject', label: 'Perihal', value: row.subject },
               { key: 'received', label: 'Diterima', value: formatDateId(row.received_date) },
+              { key: 'nature', label: 'Ket.', value: LETTER_NATURE[row.letter_nature] ?? '—' },
               { key: 'status', label: 'Status', value: LETTER_STATUS[row.status]?.label ?? row.status },
             ]"
           >

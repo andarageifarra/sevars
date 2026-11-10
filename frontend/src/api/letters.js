@@ -50,6 +50,10 @@ export function listAssignedDispositions() {
   return client.get('/dispositions/assigned')
 }
 
+export function listDispositionsForForwarding() {
+  return client.get('/dispositions/for-forwarding')
+}
+
 export function createDisposition(letterId, payload) {
   return client.post(`/incoming-letters/${letterId}/dispositions`, payload)
 }

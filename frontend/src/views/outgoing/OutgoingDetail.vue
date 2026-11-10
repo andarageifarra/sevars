@@ -1,6 +1,6 @@
 <script setup>
 import { ArrowLeft, Check, Copy, Download, Pencil, Send, Trash2 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { archiveOutgoingLetter } from '@/api/archive'
@@ -54,9 +54,6 @@ const tteModal = ref({ open: false, password: '', signature_type: 'electronic', 
 const wetUpload = ref({ saving: false, error: '' })
 const issueSaving = ref(false)
 const qr = ref({ loading: false, data: null, error: '' })
-const finalDocumentUrl = ref('')
-const finalDocumentLoading = ref(false)
-const finalDocumentError = ref('')
 const isFinal = computed(() => ['issued', 'archived'].includes(letter.value?.status))
 const qrImageSrc = computed(() =>
   qr.value.data?.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.value.data.svg)}` : '',
@@ -159,33 +156,11 @@ async function fetchLetter() {
     } else {
       qr.value = { loading: false, data: null, error: '' }
     }
-    if (isFinal.value) await fetchFinalDocument()
-    else clearFinalDocument()
   } catch (error) {
     loadError.value = toApiError(error).message
     if (toApiError(error).status === 404) loadError.value = 'Data tidak ditemukan. Periksa kembali alamat.'
   } finally {
     loading.value = false
-  }
-}
-
-function clearFinalDocument() {
-  if (finalDocumentUrl.value) URL.revokeObjectURL(finalDocumentUrl.value)
-  finalDocumentUrl.value = ''
-  finalDocumentError.value = ''
-}
-
-async function fetchFinalDocument() {
-  if (finalDocumentUrl.value || finalDocumentLoading.value) return
-  finalDocumentLoading.value = true
-  finalDocumentError.value = ''
-  try {
-    const { data } = await getFinalOutgoingDocument(letter.value.id)
-    finalDocumentUrl.value = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }))
-  } catch (error) {
-    finalDocumentError.value = toApiError(error).message
-  } finally {
-    finalDocumentLoading.value = false
   }
 }
 
@@ -404,12 +379,10 @@ function fieldError(errors, key) {
 }
 
 onMounted(fetchLetter)
-onBeforeUnmount(clearFinalDocument)
 watch(
   () => route.params.id,
   () => {
     qr.value = { loading: false, data: null, error: '' }
-    clearFinalDocument()
     fetchLetter()
   },
 )
@@ -480,7 +453,7 @@ watch(
         <!-- Document pane -->
         <article class="ws-paper sev-doc-frame" :aria-label="isFinal ? 'Dokumen final surat keluar' : 'Naskah surat'">
           <div class="sev-doc-frame__head">
-            <span class="ws-file-kicker">{{ isFinal ? 'Dokumen resmi · salinan terbit' : (letter.template_name ? `Dari template · ${letter.template_name} (snapshot)` : 'Naskah bebas') }}</span>
+            <span class="ws-file-kicker">{{ isFinal ? 'Dokumen resmi · salinan terbit' : 'Naskah surat' }}</span>
             <AppButton v-if="isFinal" variant="ghost" size="sm" @click="downloadFinalDocument">
               <Download aria-hidden="true" /> Unduh PDF
             </AppButton>
@@ -488,18 +461,7 @@ watch(
               <Download aria-hidden="true" /> Unduh Word
             </AppButton>
           </div>
-          <div v-if="isFinal && finalDocumentLoading" class="ws-final-loading"><AppSkeleton height="30rem" /></div>
-          <iframe
-            v-else-if="isFinal && finalDocumentUrl"
-            :src="finalDocumentUrl"
-            class="ws-final-document"
-            title="Pratinjau PDF final surat keluar"
-          />
-          <EmptyState v-else-if="isFinal && finalDocumentError" title="Dokumen final tidak tersedia" :description="finalDocumentError">
-            <template #action><AppButton variant="secondary" @click="fetchFinalDocument">Coba lagi</AppButton></template>
-          </EmptyState>
           <OutgoingLetterSheet
-            v-else
             :registration-number="letter.registration_number"
             :letter-number="letter.letter_number"
             :subject="letter.subject"
@@ -526,10 +488,6 @@ watch(
         <!-- Side -->
         <div class="ws-side">
           <section class="ws-meta" aria-label="Ringkasan dokumen">
-            <div class="ws-meta__row">
-              <p class="sev-meta-label">Template</p>
-              <p class="sev-meta-value">{{ letter.template_name ?? 'Naskah bebas' }}</p>
-            </div>
             <div class="ws-meta__row">
               <p class="sev-meta-label">Dibuat</p>
               <p class="sev-meta-value">{{ formatDateId(letter.created_at) }} · {{ letter.creator?.name ?? '—' }}</p>
@@ -837,8 +795,6 @@ watch(
   margin-top: 0.75rem;
 }
 .ws-paper { min-width: 0; overflow: hidden; }
-.ws-final-document { display: block; width: 100%; height: clamp(34rem, calc(100svh - 16rem), 58rem); border: 0; background: #fff; }
-.ws-final-loading { padding: var(--space-md); }
 .ws-side { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 
 /* ---------- Side: actions, metadata, proses ---------- */
@@ -972,7 +928,7 @@ watch(
   .ws-paper { order: 2; }
   .ws-meta__actions > * { min-width: min(100%, 8.5rem); }
   .ws-proses { width: 100%; }
-  .ws-final-document { height: min(68svh, 38rem); min-height: 25rem; }
+
   .ws-block__actions > * { flex: 1 1 100%; }
   .ws-signer { flex-wrap: wrap; }
   .ws-signer .sev-badge { margin-left: auto; }

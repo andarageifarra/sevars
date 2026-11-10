@@ -22,13 +22,16 @@ class DispositionResource extends JsonResource
             'from' => $this->whenLoaded('fromUser', fn () => [
                 'id' => $this->fromUser->id,
                 'name' => $this->fromUser->name,
+                'nip' => $this->fromUser->nip,
             ]),
             'to' => $this->whenLoaded('toUser', fn () => [
                 'id' => $this->toUser->id,
                 'name' => $this->toUser->name,
             ]),
             'instruction' => $this->instruction,
+            'instructions' => $this->instructions ?: [$this->instruction],
             'instruction_note' => $this->instruction_note,
+            'batch_id' => $this->batch_id,
             'target_unit' => $this->target_unit,
             'target_unit_label' => Disposition::allowedTargetUnits()[$this->target_unit] ?? null,
             'due_at' => $this->due_at?->toIso8601String(),

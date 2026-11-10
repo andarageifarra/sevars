@@ -25,6 +25,18 @@ const router = createRouter({
       component: () => import('@/views/RegisterView.vue'),
     },
     {
+      path: '/forgot-password',
+      name: 'forgot-password',
+      meta: { guestOnly: true, title: 'Lupa Password' },
+      component: () => import('@/views/ForgotPasswordView.vue'),
+    },
+    {
+      path: '/reset-password',
+      name: 'reset-password',
+      meta: { guestOnly: true, title: 'Atur Ulang Password' },
+      component: () => import('@/views/ResetPasswordView.vue'),
+    },
+    {
       path: '/verifikasi/:code',
       name: 'verifikasi',
       meta: { title: 'Verifikasi Dokumen' },
@@ -51,7 +63,7 @@ const router = createRouter({
         {
           path: 'perlu-tindakan',
           name: 'perlu-tindakan',
-          meta: { title: 'Perlu Tindakan', subtitle: 'Surat yang membutuhkan keputusan Kepala Sekolah', roles: ['kepala_sekolah'] },
+          meta: { title: 'Perlu Tindakan', subtitle: 'Tugas surat dan disposisi sesuai peran Anda', roles: ['staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/ActionRequiredView.vue'),
         },
         {

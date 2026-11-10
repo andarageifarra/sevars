@@ -28,7 +28,7 @@ class StoreIncomingLetterRequest extends FormRequest
             'subject' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'priority' => ['sometimes', 'string', Rule::in(IncomingLetter::allowedPriorities())],
-            'letter_nature' => ['required', 'string', Rule::in(['very_urgent', 'urgent', 'confidential'])],
+            'letter_nature' => ['required', 'string', Rule::in(IncomingLetter::allowedLetterNatures())],
             'file' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'mimetypes:application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png', 'max:10240'],
         ];
     }

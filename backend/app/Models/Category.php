@@ -46,4 +46,34 @@ class Category extends Model
     {
         return $this->hasMany(Category::class, 'parent_id');
     }
+
+    /**
+     * @return list<int>
+     */
+    public function descendantIds(bool $includeSelf = true): array
+    {
+        $ids = $includeSelf ? [$this->id] : [];
+        $parents = [$this->id];
+        $visited = [$this->id => true];
+
+        while ($parents !== []) {
+            $children = self::query()
+                ->whereIn('parent_id', $parents)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+            $parents = [];
+
+            foreach ($children as $childId) {
+                if (isset($visited[$childId])) {
+                    continue;
+                }
+                $visited[$childId] = true;
+                $ids[] = $childId;
+                $parents[] = $childId;
+            }
+        }
+
+        return $ids;
+    }
 }

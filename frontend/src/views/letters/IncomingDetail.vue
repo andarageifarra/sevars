@@ -31,7 +31,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 import ArchiveLetterModal from '@/views/archive/ArchiveLetterModal.vue'
 import { archiveIncomingLetter } from '@/api/archive'
-import { DISPOSITION_STATUS, LETTER_PRIORITY, LETTER_STATUS, formatDateId } from './labels'
+import { DISPOSITION_STATUS, LETTER_NATURE, LETTER_STATUS, formatDateId } from './labels'
 
 const route = useRoute()
 const router = useRouter()
@@ -101,23 +101,45 @@ const instructionOptions = [
   { value: 'Diskusikan dengan Kepala Sekolah', label: 'Diskusikan dengan Kepala Sekolah' },
   { value: 'Berikan surat jawaban', label: 'Berikan surat jawaban' },
 ]
-const letterNature = {
-  very_urgent: 'Sangat Segera',
-  urgent: 'Segera',
-  confidential: 'Rahasia',
-}
+const dispositionBatches = computed(() => {
+  const grouped = new Map()
+  for (const disposition of letter.value?.dispositions ?? []) {
+    const key = disposition.batch_id ?? `legacy-${disposition.id}`
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        id: key,
+        created_at: disposition.created_at,
+        from: disposition.from,
+        instruction_note: disposition.instruction_note,
+        target_units: [],
+        instructions: [],
+      })
+    }
+    const batch = grouped.get(key)
+    if (disposition.target_unit && !batch.target_units.includes(disposition.target_unit)) {
+      batch.target_units.push(disposition.target_unit)
+    }
+    for (const instruction of disposition.instructions ?? [disposition.instruction]) {
+      if (instruction && !batch.instructions.includes(instruction)) batch.instructions.push(instruction)
+    }
+    if (!batch.instruction_note && disposition.instruction_note) {
+      batch.instruction_note = disposition.instruction_note
+    }
+  }
+  return [...grouped.values()]
+})
 const createModal = ref({
   open: false,
-  to_user_id: '',
-  target_unit: '',
-  instruction: '',
+  target_units: [],
+  recipients_by_unit: {},
+  instructions: [],
   instruction_note: '',
   due_at: '',
   errors: {},
   saving: false,
 })
 const respondModal = ref({ open: false, target: null, status: 'in_progress', note: '', errors: {}, saving: false })
-const editModal = ref({ open: false, target: null, instruction: '', instruction_note: '', errors: {}, saving: false })
+const editModal = ref({ open: false, target: null, instructions: [], instruction_note: '', errors: {}, saving: false })
 const confirmDeleteLetter = ref({ open: false, loading: false })
 const confirmWithdraw = ref({ open: false, target: null, loading: false })
 
@@ -183,9 +205,9 @@ function deadlineTone(status) {
 async function openCreate() {
   createModal.value = {
     open: true,
-    to_user_id: '',
-    target_unit: '',
-    instruction: '',
+    target_units: [],
+    recipients_by_unit: {},
+    instructions: [],
     instruction_note: '',
     due_at: '',
     errors: {},
@@ -205,6 +227,19 @@ async function handleCreate() {
   createModal.value.saving = true
   createModal.value.errors = {}
   try {
+    const assignments = createModal.value.target_units.map((target_unit) => ({
+      target_unit,
+      to_user_id: Number(createModal.value.recipients_by_unit[target_unit] || 0),
+    }))
+    const missingRecipient = assignments.some((assignment) => !assignment.to_user_id)
+    if (!assignments.length || missingRecipient) {
+      createModal.value.errors = { assignments: ['Pilih unit tujuan dan penerima untuk setiap unit.'] }
+      return
+    }
+    if (!createModal.value.instructions.length) {
+      createModal.value.errors = { instructions: ['Pilih minimal satu instruksi disposisi.'] }
+      return
+    }
     const dueAt = createModal.value.due_at
     const parsedDueAt = dueAt ? new Date(dueAt) : null
     if (parsedDueAt && Number.isNaN(parsedDueAt.getTime())) {
@@ -213,9 +248,8 @@ async function handleCreate() {
     }
 
     await createDisposition(letter.value.id, {
-      to_user_id: Number(createModal.value.to_user_id),
-      target_unit: createModal.value.target_unit,
-      instruction: createModal.value.instruction,
+      assignments,
+      instructions: createModal.value.instructions,
       instruction_note: createModal.value.instruction_note || null,
       due_at: parsedDueAt ? parsedDueAt.toISOString() : null,
     })
@@ -259,7 +293,7 @@ function openEdit(target) {
   editModal.value = {
     open: true,
     target,
-    instruction: target.instruction,
+    instructions: target.instructions?.length ? [...target.instructions] : [target.instruction],
     instruction_note: target.instruction_note ?? '',
     errors: {},
     saving: false,
@@ -271,7 +305,7 @@ async function handleEdit() {
   editModal.value.errors = {}
   try {
     await updateDisposition(editModal.value.target.id, {
-      instruction: editModal.value.instruction,
+      instructions: editModal.value.instructions,
       instruction_note: editModal.value.instruction_note || null,
     })
     toast.success('Instruksi disposisi diperbarui.')
@@ -284,6 +318,68 @@ async function handleEdit() {
   } finally {
     editModal.value.saving = false
   }
+}
+
+function escapePrintText(value) {
+  return String(value ?? '—').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character])
+}
+
+function printDisposition(batch) {
+  const printWindow = window.open('', '_blank')
+  if (!printWindow) {
+    toast.error('Jendela cetak diblokir. Izinkan pop-up lalu coba lagi.')
+    return
+  }
+  const checkedOptions = (options, selected) => options.map((option) => {
+    const checked = selected.includes(option.value)
+    return `<span class="choice"><i>${checked ? '&#10003;' : ''}</i>${escapePrintText(option.label)}</span>`
+  }).join('')
+  const natureOptions = [
+    { value: 'very_urgent', label: 'Sangat segera (SS)' },
+    { value: 'urgent', label: 'Segera (S)' },
+    { value: 'confidential', label: 'Rahasia (R)' },
+  ]
+  const unitChoices = checkedOptions(targetUnitOptions, batch.target_units)
+  const instructionChoices = checkedOptions(instructionOptions, batch.instructions)
+  const natureChoices = checkedOptions(natureOptions, [letter.value.letter_nature])
+  const principalName = escapePrintText(batch.from?.name)
+  const principalNip = escapePrintText(batch.from?.nip)
+  const content = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Lembar Disposisi ${escapePrintText(letter.value.registration_number)}</title>
+    <style>
+      @page{size:A5 portrait;margin:6.35mm 5.08mm}*{box-sizing:border-box}body{font:10pt "Bookman Old Style",serif;color:#111;margin:0}
+      h1{text-align:center;font-size:15pt;margin:0 0 18pt;text-transform:uppercase}
+      table{border-collapse:collapse;width:100%;margin-bottom:14pt}th,td{border:1px solid #222;padding:7pt;vertical-align:top}
+      th{width:26%;text-align:left;font-weight:600}.choices{display:grid;grid-template-columns:1fr 1fr;gap:8pt 14pt}
+      .choice{display:flex;align-items:flex-start;gap:6pt}.choice i{display:inline-flex;width:12pt;height:12pt;border:1px solid #222;align-items:center;justify-content:center;font-style:normal;font-size:10pt;flex:none}
+      .note{min-height:64pt;white-space:pre-wrap}.signature{width:45%;margin:24pt 0 0 auto;text-align:center;min-height:110pt}
+      .signature strong{display:block;margin-top:36pt;text-decoration:underline}.date{text-align:right}
+    </style></head><body><h1>Lembar Disposisi</h1>
+    <table><tbody>
+      <tr><th>Surat dari</th><td>${escapePrintText(letter.value.sender)}</td><th>Diterima Tgl.</th><td>${escapePrintText(formatDateId(letter.value.received_date))}</td></tr>
+      <tr><th>No. Agenda</th><td>${escapePrintText(letter.value.registration_number)}</td><th>No. Surat</th><td>${escapePrintText(letter.value.letter_number)}</td></tr>
+      <tr><th>Tgl. Surat</th><td>${escapePrintText(formatDateId(letter.value.letter_date))}</td><th>Sifat</th><td><div class="choices">${natureChoices}</div></td></tr>
+      <tr><th>Perihal</th><td colspan="3">${escapePrintText(letter.value.subject)}</td></tr>
+      <tr><th>Diteruskan kepada</th><td colspan="3"><div class="choices">${unitChoices}</div></td></tr>
+      <tr><th>Instruksi</th><td colspan="3"><div class="choices">${instructionChoices}</div></td></tr>
+      <tr><th>Catatan</th><td colspan="3" class="note">${escapePrintText(batch.instruction_note)}</td></tr>
+    </tbody></table>
+    <p class="date">${escapePrintText(formatDateId(batch.created_at))}</p>
+    <div class="signature">Kepala Sekolah<strong>${principalName}</strong>NIP ${principalNip}</div>
+    </body></html>`
+  printWindow.document.open()
+  printWindow.document.write(content)
+  printWindow.document.close()
+  printWindow.onafterprint = () => printWindow.close()
+  setTimeout(() => {
+    printWindow.focus()
+    printWindow.print()
+  }, 250)
 }
 
 async function handleVerify() {
@@ -414,11 +510,8 @@ watch(
             <StatusBadge :tone="LETTER_STATUS[letter.status]?.tone ?? 'neutral'">
               {{ LETTER_STATUS[letter.status]?.label ?? letter.status }}
             </StatusBadge>
-            <StatusBadge :tone="LETTER_PRIORITY[letter.priority]?.tone ?? 'neutral'">
-              {{ LETTER_PRIORITY[letter.priority]?.label ?? letter.priority }}
-            </StatusBadge>
             <StatusBadge v-if="letter.letter_nature" tone="warning">
-              {{ letterNature[letter.letter_nature] ?? letter.letter_nature }}
+              {{ LETTER_NATURE[letter.letter_nature] ?? letter.letter_nature }}
             </StatusBadge>
             <span v-if="letter.archive" class="ws-archived-flag">Tersimpan di arsip</span>
           </div>
@@ -512,15 +605,9 @@ watch(
                 {{ LETTER_STATUS[letter.status]?.label ?? letter.status }}
               </StatusBadge>
             </div>
-            <div class="ws-meta__row ws-meta__row--inline">
-              <p class="sev-meta-label">Prioritas</p>
-              <StatusBadge :tone="LETTER_PRIORITY[letter.priority]?.tone ?? 'neutral'">
-                {{ LETTER_PRIORITY[letter.priority]?.label ?? letter.priority }}
-              </StatusBadge>
-            </div>
             <div v-if="letter.letter_nature" class="ws-meta__row ws-meta__row--inline">
               <p class="sev-meta-label">Sifat surat</p>
-              <span class="sev-meta-value">{{ letterNature[letter.letter_nature] ?? letter.letter_nature }}</span>
+              <span class="sev-meta-value">{{ LETTER_NATURE[letter.letter_nature] ?? letter.letter_nature }}</span>
             </div>
             <div v-if="letter.verified_by" class="ws-meta__row">
               <p class="sev-meta-label">Diverifikasi oleh</p>
@@ -562,6 +649,48 @@ watch(
               </AppButton>
             </div>
 
+            <section
+              v-for="batch in dispositionBatches"
+              :key="`sheet-${batch.id}`"
+              class="ws-dispo-sheet"
+              aria-label="Lembar disposisi"
+            >
+              <div class="ws-dispo-sheet__head">
+                <div>
+                  <h3>Lembar Disposisi</h3>
+                  <p class="sev-caption">No. agenda {{ letter.registration_number }} · {{ formatDateId(batch.created_at) }}</p>
+                </div>
+                <AppButton variant="secondary" size="sm" @click="printDisposition(batch)">
+                  Cetak lembar
+                </AppButton>
+              </div>
+              <div class="ws-dispo-sheet__facts">
+                <span><strong>Surat dari</strong>{{ letter.sender }}</span>
+                <span><strong>No. surat</strong>{{ letter.letter_number }}</span>
+                <span><strong>Tanggal surat</strong>{{ formatDateId(letter.letter_date) }}</span>
+                <span><strong>Diterima</strong>{{ formatDateId(letter.received_date) }}</span>
+                <span><strong>Sifat</strong>{{ LETTER_NATURE[letter.letter_nature] ?? '—' }}</span>
+                <span><strong>Perihal</strong>{{ letter.subject }}</span>
+              </div>
+              <div class="ws-dispo-sheet__choices">
+                <div>
+                  <strong>Diteruskan kepada</strong>
+                  <span v-for="unit in targetUnitOptions" :key="unit.value" :class="{ 'is-checked': batch.target_units.includes(unit.value) }">
+                    {{ unit.label }}
+                  </span>
+                </div>
+                <div>
+                  <strong>Instruksi</strong>
+                  <span v-for="instruction in instructionOptions" :key="instruction.value" :class="{ 'is-checked': batch.instructions.includes(instruction.value) }">
+                    {{ instruction.label }}
+                  </span>
+                </div>
+              </div>
+              <p v-if="batch.instruction_note" class="ws-dispo-sheet__note">
+                <strong>Catatan:</strong> {{ batch.instruction_note }}
+              </p>
+            </section>
+
             <ol v-if="letter.dispositions?.length" class="ws-timeline">
               <li v-for="disp in letter.dispositions" :key="disp.id" class="ws-timeline__item">
                 <div class="ws-timeline__top">
@@ -574,7 +703,9 @@ watch(
                   </StatusBadge>
                 </div>
                 <p v-if="disp.target_unit_label" class="sev-caption">Unit tujuan: {{ disp.target_unit_label }}</p>
-                <p class="ws-timeline__instruction">{{ disp.instruction }}</p>
+                <p v-for="instruction in disp.instructions ?? [disp.instruction]" :key="instruction" class="ws-timeline__instruction">
+                  {{ instruction }}
+                </p>
                 <p v-if="disp.instruction_note" class="ws-timeline__note">
                   <strong>Catatan:</strong> {{ disp.instruction_note }}
                 </p>
@@ -628,29 +759,40 @@ watch(
     <!-- Create disposition -->
     <BaseModal :open="createModal.open" title="Buat Disposisi" @close="createModal.open = false">
       <form class="sev-modal-form" @submit.prevent="handleCreate">
-        <AppSelect
-          v-model="createModal.target_unit"
-          label="Unit tujuan"
-          placeholder="Pilih unit/bagian…"
-          required
-          :options="targetUnitOptions"
-          :error="fieldError(createModal.errors, 'target_unit')"
-        />
-        <AppSelect
-          v-model="createModal.to_user_id"
-          label="Penerima"
-          placeholder="Pilih penerima…"
-          required
-          :options="recipients.map((r) => ({ value: r.id, label: `${r.name} — ${r.role_name ?? r.role ?? ''}` }))"
-          :error="fieldError(createModal.errors, 'to_user_id')"
-        />
-        <AppSelect
-          v-model="createModal.instruction"
-          label="Instruksi"
-          required
-          :options="instructionOptions"
-          :error="fieldError(createModal.errors, 'instruction')"
-        />
+        <fieldset class="ws-dispo-checklist">
+          <legend>Unit tujuan <span aria-hidden="true">*</span></legend>
+          <label v-for="unit in targetUnitOptions" :key="unit.value" class="ws-dispo-checklist__item">
+            <input v-model="createModal.target_units" type="checkbox" :value="unit.value">
+            <span>{{ unit.label }}</span>
+          </label>
+          <p v-if="fieldError(createModal.errors, 'assignments')" class="sev-field__error" role="alert">
+            {{ fieldError(createModal.errors, 'assignments') }}
+          </p>
+        </fieldset>
+        <div
+          v-for="unit in targetUnitOptions.filter((option) => createModal.target_units.includes(option.value))"
+          :key="`recipient-${unit.value}`"
+          class="ws-dispo-recipient"
+        >
+          <AppSelect
+            v-model="createModal.recipients_by_unit[unit.value]"
+            :label="`Penerima — ${unit.label}`"
+            placeholder="Pilih penerima…"
+            required
+            :options="recipients.map((r) => ({ value: r.id, label: `${r.name} — ${r.role_name ?? r.role ?? ''}` }))"
+            :error="fieldError(createModal.errors, `assignments.${createModal.target_units.indexOf(unit.value)}.to_user_id`)"
+          />
+        </div>
+        <fieldset class="ws-dispo-checklist">
+          <legend>Instruksi / catatan disposisi <span aria-hidden="true">*</span></legend>
+          <label v-for="instruction in instructionOptions" :key="instruction.value" class="ws-dispo-checklist__item">
+            <input v-model="createModal.instructions" type="checkbox" :value="instruction.value">
+            <span>{{ instruction.label }}</span>
+          </label>
+          <p v-if="fieldError(createModal.errors, 'instructions')" class="sev-field__error" role="alert">
+            {{ fieldError(createModal.errors, 'instructions') }}
+          </p>
+        </fieldset>
         <AppTextarea
           v-model="createModal.instruction_note"
           label="Catatan tambahan"
@@ -702,13 +844,16 @@ watch(
     <!-- Edit instruction -->
     <BaseModal :open="editModal.open" title="Ubah Instruksi" @close="editModal.open = false">
       <form class="sev-modal-form" @submit.prevent="handleEdit">
-        <AppSelect
-          v-model="editModal.instruction"
-          label="Instruksi"
-          required
-          :options="instructionOptions"
-          :error="fieldError(editModal.errors, 'instruction')"
-        />
+        <fieldset class="ws-dispo-checklist">
+          <legend>Instruksi / catatan disposisi <span aria-hidden="true">*</span></legend>
+          <label v-for="instruction in instructionOptions" :key="instruction.value" class="ws-dispo-checklist__item">
+            <input v-model="editModal.instructions" type="checkbox" :value="instruction.value">
+            <span>{{ instruction.label }}</span>
+          </label>
+          <p v-if="fieldError(editModal.errors, 'instructions')" class="sev-field__error" role="alert">
+            {{ fieldError(editModal.errors, 'instructions') }}
+          </p>
+        </fieldset>
         <AppTextarea
           v-model="editModal.instruction_note"
           label="Catatan tambahan"
@@ -860,6 +1005,31 @@ watch(
 }
 
 .ws-dispo__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); margin-bottom: var(--space-sm); }
+.ws-dispo-sheet {
+  margin-bottom: var(--space-md); padding: var(--space-md);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+.ws-dispo-sheet__head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-sm); }
+.ws-dispo-sheet__head h3 { margin: 0; font-size: var(--text-base); }
+.ws-dispo-sheet__head p { margin: 0.2rem 0 0; }
+.ws-dispo-sheet__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.55rem 1rem; margin-top: var(--space-sm); }
+.ws-dispo-sheet__facts span { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.ws-dispo-sheet__facts strong,
+.ws-dispo-sheet__choices strong { display: block; margin-bottom: 0.15rem; color: var(--text-muted); font-size: var(--text-xs); }
+.ws-dispo-sheet__choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); margin-top: var(--space-sm); }
+.ws-dispo-sheet__choices > div { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 0.65rem; }
+.ws-dispo-sheet__choices strong { grid-column: 1 / -1; }
+.ws-dispo-sheet__choices span { font-size: var(--text-xs); color: var(--text-muted); }
+.ws-dispo-sheet__choices span::before { content: '□'; margin-right: 0.35rem; color: var(--text-muted); }
+.ws-dispo-sheet__choices span.is-checked { color: var(--text-primary); font-weight: var(--font-semibold); }
+.ws-dispo-sheet__choices span.is-checked::before { content: '☑'; color: var(--primary); }
+.ws-dispo-sheet__note { margin: var(--space-sm) 0 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-dispo-checklist { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.ws-dispo-checklist legend { padding: 0 0.25rem; font-size: var(--text-sm); font-weight: var(--font-semibold); }
+.ws-dispo-checklist__item { display: flex; align-items: flex-start; gap: 0.5rem; font-size: var(--text-sm); }
+.ws-dispo-checklist__item input { margin-top: 0.2rem; accent-color: var(--primary); }
+.ws-dispo-recipient { padding-left: 1rem; border-left: 2px solid var(--border); }
 .ws-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
 .ws-timeline__item {
   background: var(--surface);
@@ -882,6 +1052,11 @@ watch(
   .ws-preview__frame { height: clamp(18rem, 52vh, 28rem); min-height: 0; }
   .ws-side { display: contents; }
   .ws-actions { order: -1; }
+}
+@media (max-width: 640px) {
+  .ws-dispo-sheet__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ws-dispo-sheet__choices { grid-template-columns: 1fr; }
+  .ws-dispo-checklist { grid-template-columns: 1fr; }
 }
 @media (max-width: 767px) {
   .ws-cols { display: flex; flex-direction: column; gap: 0.625rem; }

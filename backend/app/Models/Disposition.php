@@ -79,6 +79,7 @@ class Disposition extends Model
      */
     protected $fillable = [
         'instruction',
+        'instructions',
         'instruction_note',
         'target_unit',
         'due_at',
@@ -91,6 +92,7 @@ class Disposition extends Model
     {
         return [
             'due_at' => 'datetime',
+            'instructions' => 'array',
             'responded_at' => 'datetime',
             'forwarded_at' => 'datetime',
         ];

@@ -30,9 +30,10 @@ class UpdateUserRequest extends FormRequest
 
         $rules = [
             'name' => ['sometimes', 'string', 'max:255'],
-            'email' => ['sometimes', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($targetId)],
+            'email' => ['sometimes', 'string', 'email', 'max:255', 'regex:/^[A-Z0-9._%+-]+@gmail\.com$/i', Rule::unique('users', 'email')->ignore($targetId)],
             'password' => ['sometimes', 'string', 'min:8', 'confirmed'],
             'nip' => ['sometimes', 'nullable', 'string', 'max:32', Rule::unique('users', 'nip')->ignore($targetId)],
+            'rank_grade' => ['sometimes', 'nullable', 'string', 'max:64'],
             'position' => ['sometimes', 'nullable', 'string', 'max:128'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:32'],
         ];
@@ -43,6 +44,16 @@ class UpdateUserRequest extends FormRequest
         }
 
         return $rules;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'email.regex' => 'Email harus menggunakan domain @gmail.com.',
+        ];
     }
 
     /**

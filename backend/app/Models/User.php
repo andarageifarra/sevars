@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\ResetPasswordNotification;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -48,6 +49,7 @@ class User extends Authenticatable
         'password',
         'role_id',
         'nip',
+        'rank_grade',
         'position',
         'phone',
         'profile_photo_path',
@@ -127,5 +129,40 @@ class User extends Authenticatable
     public function isActive(): bool
     {
         return $this->status === self::STATUS_ACTIVE;
+    }
+
+    public function hasSignature(): bool
+    {
+        return filled($this->signature_image_data) || filled($this->signature_image_path);
+    }
+
+    public function signatureImageDataUri(): ?string
+    {
+        if (filled($this->signature_image_data)) {
+            return $this->signature_image_data;
+        }
+
+        return null;
+    }
+
+    public function signatureImageBytes(): ?string
+    {
+        if (filled($this->signature_image_data)) {
+            $prefix = 'data:image/png;base64,';
+            if (! str_starts_with($this->signature_image_data, $prefix)) {
+                return null;
+            }
+
+            $bytes = base64_decode(substr($this->signature_image_data, strlen($prefix)), true);
+
+            return $bytes === false ? null : $bytes;
+        }
+
+        return null;
+    }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetPasswordNotification($token));
     }
 }

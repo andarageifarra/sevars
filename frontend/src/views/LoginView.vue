@@ -85,7 +85,7 @@ async function handleLogin() {
         v-model="email"
         label="Email"
         type="email"
-        placeholder="nama@smkn11.sch.id"
+        placeholder="nama@gmail.com"
         autocomplete="username"
         required
         :error="fieldErrors.email || ''"
@@ -117,6 +117,9 @@ async function handleLogin() {
         <LogIn aria-hidden="true" /> Masuk
       </AppButton>
 
+      <p class="sev-form__foot">
+        <router-link to="/forgot-password">Lupa password?</router-link>
+      </p>
       <p class="sev-form__foot">
         Belum memiliki akun?
         <router-link to="/register">Daftar sebagai Staf TU</router-link>

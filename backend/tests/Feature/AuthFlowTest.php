@@ -6,7 +6,6 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -25,21 +24,21 @@ class AuthFlowTest extends TestCase
     {
         $response = $this->post('/api/v1/register', [
             'name' => 'Budi Staf',
-            'email' => 'budi@example.com',
+            'email' => 'budi@gmail.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'nip' => '199001012015031001',
             'position' => 'Staf TU',
-            'signature_image' => UploadedFile::fake()->image('signature.png'),
         ], ['Accept' => 'application/json']);
 
         $response->assertCreated()
             ->assertJsonPath('data.status', User::STATUS_PENDING)
             ->assertJsonPath('data.role.slug', Role::STAF_TU)
+            ->assertJsonPath('data.signature_image_url', null)
             ->assertJsonMissing(['password' => 'password123']);
 
         $this->assertDatabaseHas('users', [
-            'email' => 'budi@example.com',
+            'email' => 'budi@gmail.com',
             'status' => User::STATUS_PENDING,
         ]);
 
@@ -51,28 +50,38 @@ class AuthFlowTest extends TestCase
         foreach ([Role::ADMIN, Role::KEPALA_SEKOLAH] as $slug) {
             $this->post('/api/v1/register', [
                 'name' => 'Sneaky',
-                'email' => "sneaky-{$slug}@example.com",
+                'email' => "sneaky-{$slug}@gmail.com",
                 'password' => 'password123',
                 'password_confirmation' => 'password123',
                 'role' => $slug,
-                'signature_image' => UploadedFile::fake()->image('signature.png'),
             ], ['Accept' => 'application/json'])->assertUnprocessable();
         }
 
-        $this->assertDatabaseMissing('users', ['email' => 'sneaky-admin@example.com']);
+        $this->assertDatabaseMissing('users', ['email' => 'sneaky-admin@gmail.com']);
     }
 
     public function test_register_validates_duplicate_email(): void
     {
-        User::factory()->create(['email' => 'dupe@example.com']);
+        User::factory()->create(['email' => 'dupe@gmail.com']);
 
         $this->post('/api/v1/register', [
             'name' => 'Dupe',
-            'email' => 'dupe@example.com',
+            'email' => 'dupe@gmail.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
-            'signature_image' => UploadedFile::fake()->image('signature.png'),
         ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('email');
+    }
+
+    public function test_register_rejects_non_gmail_addresses(): void
+    {
+        $this->post('/api/v1/register', [
+            'name' => 'Non Gmail',
+            'email' => 'user@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
     }
 
     public function test_pending_user_cannot_login(): void

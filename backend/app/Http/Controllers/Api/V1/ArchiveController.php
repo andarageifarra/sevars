@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ArchiveResource;
 use App\Models\Archive;
+use App\Models\Category;
+use App\Models\ClassificationCode;
 use App\Models\IncomingLetter;
 use App\Models\OutgoingLetter;
 use App\Policies\OutgoingLetterPolicy;
@@ -72,10 +74,18 @@ class ArchiveController extends Controller
                 : OutgoingLetter::class);
         }
 
-        foreach (['category_id', 'classification_code_id', 'retention_id'] as $filter) {
-            if ($request->filled($filter)) {
-                $query->where($filter, $request->integer($filter));
-            }
+        if ($request->filled('category_id')) {
+            $category = Category::query()->findOrFail($request->integer('category_id'));
+            $query->whereIn('category_id', $category->descendantIds());
+        }
+
+        if ($request->filled('retention_id')) {
+            $query->where('retention_id', $request->integer('retention_id'));
+        }
+
+        if ($request->filled('classification_code_id')) {
+            $classification = ClassificationCode::query()->findOrFail($request->integer('classification_code_id'));
+            $query->whereIn('classification_code_id', $classification->descendantIds());
         }
 
         if ($request->filled('phase') && in_array($request->input('phase'), ['active', 'inactive', 'expired'], true)) {

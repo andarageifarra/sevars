@@ -1,34 +1,84 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { listLetters } from '@/api/letters'
-import { listOutgoingLetters } from '@/api/outgoing'
+import { computed, onMounted, ref } from 'vue'
+import { listAssignedDispositions, listDispositionsForForwarding } from '@/api/letters'
+import { listMySignatures, listOutgoingLetters, signSignature } from '@/api/outgoing'
 import { toApiError } from '@/api/client'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import AppButton from '@/components/AppButton.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import { LETTER_STATUS, formatDateId } from '@/views/letters/labels'
 import { OUTGOING_STATUS, formatDateId as formatOutgoingDate } from '@/views/outgoing/labels'
+import { useAuthStore } from '@/stores/auth'
+import { useToastStore } from '@/stores/toast'
 
+const auth = useAuthStore()
+const toast = useToastStore()
 const loading = ref(true)
 const error = ref('')
-const incoming = ref([])
 const outgoing = ref([])
+const dispositions = ref([])
+const dispositionsToForward = ref([])
+const signatures = ref([])
+const signingId = ref(null)
+const isKepalaSekolah = computed(() => auth.hasRole('kepala_sekolah'))
+const isKepalaTu = computed(() => auth.hasRole('kepala_tu'))
+const hasActions = computed(() => outgoing.value.length
+  || dispositions.value.length
+  || dispositionsToForward.value.length
+  || signatures.value.length)
+
+async function loadAllPages(fetchPage, params = {}) {
+  const items = []
+  let page = 1
+  let lastPage = 1
+  do {
+    const { data } = await fetchPage({ ...params, page, per_page: 100 })
+    items.push(...(data.data ?? []))
+    lastPage = data.meta?.last_page ?? 1
+    page += 1
+  } while (page <= lastPage)
+  return items
+}
 
 async function loadActions() {
   loading.value = true
   error.value = ''
   try {
-    const [incomingResponse, outgoingResponse] = await Promise.all([
-      listLetters({ status: 'verified', per_page: 100 }),
-      listOutgoingLetters({ status: 'reviewed', per_page: 100 }),
+    const [outgoingItems, dispositionResponse, forwardResponse, signatureItems] = await Promise.all([
+      isKepalaSekolah.value
+        ? loadAllPages(listOutgoingLetters, { status: 'reviewed' })
+        : auth.hasRole('staf_tu')
+          ? Promise.all([
+              loadAllPages(listOutgoingLetters, { status: 'draft' }),
+              loadAllPages(listOutgoingLetters, { status: 'rejected' }),
+          ]).then(([drafts, rejected]) => [...drafts, ...rejected])
+          : Promise.resolve([]),
+      listAssignedDispositions(),
+      isKepalaTu.value ? listDispositionsForForwarding() : Promise.resolve({ data: { data: [] } }),
+      loadAllPages(listMySignatures),
     ])
-    incoming.value = incomingResponse.data.data ?? []
-    outgoing.value = outgoingResponse.data.data ?? []
+    outgoing.value = outgoingItems
+    dispositions.value = dispositionResponse.data.data ?? []
+    dispositionsToForward.value = forwardResponse.data.data ?? []
+    signatures.value = signatureItems.filter((item) => item.is_turn && item.letter?.status === 'approved')
   } catch (requestError) {
     error.value = toApiError(requestError).message
   } finally {
     loading.value = false
+  }
+}
+
+async function handleSign(signature) {
+  if (signingId.value !== null) return
+  signingId.value = signature.id
+  try {
+    const { data } = await signSignature(signature.id)
+    toast.success(data.message ?? 'Tanda tangan internal dicatat.')
+    await loadActions()
+  } catch (requestError) {
+    toast.error(toApiError(requestError).message)
+  } finally {
+    signingId.value = null
   }
 }
 
@@ -39,7 +89,11 @@ onMounted(loadActions)
   <div class="sev-page sev-actions">
     <PageHeader
       title="Perlu Tindakan"
-      description="Surat yang membutuhkan disposisi atau keputusan Anda."
+      :description="isKepalaSekolah
+        ? 'Persetujuan surat keluar, disposisi, dan tanda tangan internal yang menjadi giliran Anda.'
+        : isKepalaTu
+          ? 'Disposisi yang harus diteruskan ke unit terkait dan tugas yang ditugaskan kepada Anda.'
+          : 'Draf atau revisi surat keluar dan disposisi yang ditugaskan kepada Anda.'"
     />
 
     <div v-if="loading" class="sev-loading">Memuat daftar tindakan...</div>
@@ -47,31 +101,16 @@ onMounted(loadActions)
       <template #action><AppButton variant="primary" @click="loadActions">Coba lagi</AppButton></template>
     </EmptyState>
     <EmptyState
-      v-else-if="!incoming.length && !outgoing.length"
+      v-else-if="!hasActions"
       title="Tidak ada tindakan"
-      description="Semua surat yang ditugaskan sudah ditindaklanjuti."
+      description="Tidak ada tugas yang menunggu Anda saat ini."
     />
 
     <template v-else>
-      <section v-if="incoming.length" class="sev-actions__section" aria-labelledby="incoming-actions-title">
-        <h2 id="incoming-actions-title" class="sev-section-title">Surat Masuk Membutuhkan Disposisi</h2>
-        <ul class="sev-actions__list">
-          <li v-for="item in incoming" :key="`incoming-${item.id}`" class="sev-actions__item">
-            <div class="sev-actions__main">
-              <span class="sev-doc-number">{{ item.letter_number }}</span>
-              <strong>{{ item.subject }}</strong>
-              <small>{{ item.sender }} · {{ formatDateId(item.received_date) }}</small>
-            </div>
-            <StatusBadge :tone="LETTER_STATUS[item.status]?.tone ?? 'neutral'">
-              {{ LETTER_STATUS[item.status]?.label ?? item.status }}
-            </StatusBadge>
-            <AppButton variant="ghost" size="sm" :to="`/app/surat-masuk/${item.id}`">Buka</AppButton>
-          </li>
-        </ul>
-      </section>
-
       <section v-if="outgoing.length" class="sev-actions__section" aria-labelledby="outgoing-actions-title">
-        <h2 id="outgoing-actions-title" class="sev-section-title">Surat Keluar Menunggu Persetujuan</h2>
+        <h2 id="outgoing-actions-title" class="sev-section-title">
+          {{ isKepalaSekolah ? 'Surat Keluar Menunggu Persetujuan' : 'Draf / Revisi Surat Keluar' }}
+        </h2>
         <ul class="sev-actions__list">
           <li v-for="item in outgoing" :key="`outgoing-${item.id}`" class="sev-actions__item">
             <div class="sev-actions__main">
@@ -82,7 +121,61 @@ onMounted(loadActions)
             <StatusBadge :tone="OUTGOING_STATUS[item.status]?.tone ?? 'neutral'">
               {{ OUTGOING_STATUS[item.status]?.label ?? item.status }}
             </StatusBadge>
-            <AppButton variant="ghost" size="sm" :to="`/app/surat-keluar/${item.id}`">Buka</AppButton>
+            <AppButton variant="ghost" size="sm" :to="`/app/surat-keluar/${item.id}`">Buka surat</AppButton>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="dispositionsToForward.length" class="sev-actions__section" aria-labelledby="forward-actions-title">
+        <h2 id="forward-actions-title" class="sev-section-title">Disposisi Menunggu Diteruskan</h2>
+        <ul class="sev-actions__list">
+          <li v-for="item in dispositionsToForward" :key="`forward-${item.id}`" class="sev-actions__item">
+            <div class="sev-actions__main">
+              <span class="sev-doc-number">{{ item.incoming_letter?.registration_number }}</span>
+              <strong>{{ item.incoming_letter?.subject }}</strong>
+              <small>{{ item.target_unit_label }} · {{ (item.instructions ?? [item.instruction]).join(', ') }}</small>
+            </div>
+            <StatusBadge tone="warning">Menunggu diteruskan</StatusBadge>
+            <AppButton variant="ghost" size="sm" :to="`/app/surat-masuk/${item.incoming_letter_id}`">Teruskan</AppButton>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="dispositions.length" class="sev-actions__section" aria-labelledby="disposition-actions-title">
+        <h2 id="disposition-actions-title" class="sev-section-title">Disposisi yang Ditugaskan kepada Anda</h2>
+        <ul class="sev-actions__list">
+          <li v-for="item in dispositions" :key="`disposition-${item.id}`" class="sev-actions__item">
+            <div class="sev-actions__main">
+              <span class="sev-doc-number">{{ item.incoming_letter?.registration_number }}</span>
+              <strong>{{ item.incoming_letter?.subject }}</strong>
+              <small>{{ item.target_unit_label }} · {{ (item.instructions ?? [item.instruction]).join(', ') }}</small>
+            </div>
+            <StatusBadge :tone="item.status === 'pending' ? 'warning' : 'info'">
+              {{ item.status === 'pending' ? 'Menunggu' : 'Sedang diproses' }}
+            </StatusBadge>
+            <AppButton variant="ghost" size="sm" :to="`/app/surat-masuk/${item.incoming_letter_id}`">Buka surat</AppButton>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="signatures.length" class="sev-actions__section" aria-labelledby="signature-actions-title">
+        <h2 id="signature-actions-title" class="sev-section-title">Tanda Tangan Internal</h2>
+        <ul class="sev-actions__list">
+          <li v-for="item in signatures" :key="`signature-${item.id}`" class="sev-actions__item">
+            <div class="sev-actions__main">
+              <span class="sev-doc-number">{{ item.letter?.registration_number }}</span>
+              <strong>{{ item.letter?.subject }}</strong>
+              <small>Catatan tanda tangan internal; bukan penerbitan TTE surat.</small>
+            </div>
+            <AppButton
+              variant="primary"
+              size="sm"
+              :loading="signingId === item.id"
+              :disabled="signingId !== null"
+              @click="handleSign(item)"
+            >
+              Tandai ditandatangani
+            </AppButton>
           </li>
         </ul>
       </section>

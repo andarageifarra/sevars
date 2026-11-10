@@ -2,10 +2,11 @@
 import { BriefcaseBusiness, CalendarDays, IdCard, KeyRound, Mail, Pencil, Phone, ShieldCheck } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toApiError } from '@/api/client'
-import { updateUser, uploadProfilePhoto, uploadSignatureImage } from '@/api/users'
+import { updateUser, uploadProfilePhoto } from '@/api/users'
 import AppButton from '@/components/AppButton.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import SignaturePadModal from '@/components/SignaturePadModal.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
 import { roleLabel as canonicalRoleLabel } from '@/layouts/nav'
@@ -19,8 +20,7 @@ const editModal = ref({ open: false, form: { name: '', phone: '', position: '', 
 const passwordModal = ref({ open: false, form: { password: '', password_confirmation: '' }, errors: {}, saving: false })
 const photoInput = ref(null)
 const photoSaving = ref(false)
-const signatureInput = ref(null)
-const signatureSaving = ref(false)
+const signatureModalOpen = ref(false)
 
 const ROLE_LABEL = { admin: 'Admin', staf_tu: 'Staf TU', kepala_sekolah: 'Kepala Sekolah' }
 const roleLabel = computed(() => ROLE_LABEL[auth.roleSlug] ?? canonicalRoleLabel(auth.roleSlug))
@@ -70,22 +70,6 @@ async function onPhotoSelected(event) {
     toast.error(toApiError(error).message)
   } finally {
     photoSaving.value = false
-  }
-}
-
-async function onSignatureSelected(event) {
-  const image = event.target.files?.[0]
-  event.target.value = ''
-  if (!image) return
-  signatureSaving.value = true
-  try {
-    await uploadSignatureImage(auth.user.id, image)
-    await auth.fetchUser()
-    toast.success('Tanda tangan akun diperbarui.')
-  } catch (error) {
-    toast.error(toApiError(error).message)
-  } finally {
-    signatureSaving.value = false
   }
 }
 
@@ -185,27 +169,21 @@ function fieldError(errors, key) {
             <span><small>Terdaftar sejak</small><strong>{{ formatDate(auth.user?.created_at) }}</strong></span>
           </div>
         </div>
-        <div class="sev-profile-signature">
+        <div v-if="auth.hasRole('kepala_sekolah')" class="sev-profile-signature">
           <div>
             <span class="sev-profile-card__eyebrow">TANDA TANGAN AKUN</span>
             <img v-if="auth.user?.signature_image_url" :src="auth.user.signature_image_url" alt="Tanda tangan akun" />
-            <p v-else class="sev-caption">Belum ada tanda tangan. Unggah sebelum menyetujui surat keluar.</p>
+            <p class="sev-caption">
+              Gambar ini ditampilkan pada surat keluar yang Anda setujui. QR verifikasi TTE merupakan elemen terpisah.
+            </p>
+            <p v-if="!auth.user?.signature_image_url" class="sev-caption">Belum ada tanda tangan. Buat sebelum menyetujui surat keluar.</p>
           </div>
-          <input
-            ref="signatureInput"
-            type="file"
-            accept="image/png,image/jpeg"
-            class="sr-only"
-            aria-label="Pilih gambar tanda tangan"
-            @change="onSignatureSelected"
-          />
           <AppButton
             variant="secondary"
             size="sm"
-            :loading="signatureSaving"
-            @click="signatureInput?.click()"
+            @click="signatureModalOpen = true"
           >
-            {{ auth.user?.signature_image_url ? 'Ganti' : 'Unggah' }} tanda tangan
+            {{ auth.user?.signature_image_url ? 'Ganti' : 'Buat' }} tanda tangan
           </AppButton>
         </div>
       </section>
@@ -269,6 +247,12 @@ function fieldError(errors, key) {
         <AppButton variant="primary" :loading="passwordModal.saving" @click="handlePassword">Ubah kata sandi</AppButton>
       </template>
     </BaseModal>
+
+    <SignaturePadModal
+      :open="signatureModalOpen"
+      @close="signatureModalOpen = false"
+      @saved="signatureModalOpen = false; toast.success('Tanda tangan akun diperbarui.')"
+    />
   </div>
 </template>
 

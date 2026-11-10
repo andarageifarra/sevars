@@ -20,6 +20,21 @@ export function listClassifications(params = {}) {
   return client.get('/classification-codes', { params })
 }
 
+export async function listAllClassifications(params = {}) {
+  const classifications = []
+  let page = 1
+  let lastPage = 1
+
+  do {
+    const { data } = await listClassifications({ ...params, page, per_page: 100 })
+    classifications.push(...(data.data ?? []))
+    lastPage = data.meta?.last_page ?? 1
+    page += 1
+  } while (page <= lastPage)
+
+  return classifications
+}
+
 export function createClassification(payload) {
   return client.post('/classification-codes', payload)
 }

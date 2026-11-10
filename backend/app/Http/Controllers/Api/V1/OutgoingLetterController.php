@@ -364,14 +364,14 @@ class OutgoingLetterController extends Controller
             ], 422);
         }
 
-        if (! $request->user()->signature_image_path) {
+        $signatureType = $request->string('signature_type')->toString();
+        if ($signatureType === 'electronic' && ! $request->user()->hasSignature()) {
             return response()->json([
                 'message' => 'Unggah tanda tangan pada profil sebelum menandatangani surat.',
                 'errors' => ['signature_image' => ['Tanda tangan akun wajib tersedia.']],
             ], 422);
         }
 
-        $signatureType = $request->string('signature_type')->toString();
         if ($signatureType === 'wet') {
             DB::transaction(function () use ($outgoing_letter, $request): void {
                 if (! $outgoing_letter->approvals()->where('decision', OutgoingLetterApproval::DECISION_APPROVED)->exists()) {
@@ -637,6 +637,12 @@ class OutgoingLetterController extends Controller
             OutgoingLetter::STATUS_ARCHIVED,
         ], true), 404);
 
+        $qr = QrVerification::ensureFor($outgoing_letter->id);
+        if (! $qr->is_active) {
+            $qr->forceFill(['is_active' => true, 'activated_at' => now()])->save();
+        }
+        $outgoing_letter->load(['qrVerification', 'signer']);
+
         return response()->streamDownload(
             fn () => print $documents->generate($outgoing_letter),
             $documents->filename($outgoing_letter),
@@ -753,8 +759,8 @@ class OutgoingLetterController extends Controller
     }
 
     /**
-     * Build the content snapshot. Provided placeholder values are
-     * substituted; unknown placeholders are left untouched.
+     * Build the content snapshot from the selected template and optional
+     * operator-written continuation.
      *
      * @param  array<string, mixed>|null  $values
      * @return array{content: string, values: array|null, template_id: int|null, template_name: string|null}
@@ -781,10 +787,14 @@ class OutgoingLetterController extends Controller
             $template->body
         );
 
-        // An explicit content override still snapshots — the template is
-        // recorded as the source but never linked live.
+        $additionalContent = trim((string) $content);
+        $finalContent = trim((string) $rendered);
+        if ($additionalContent !== '') {
+            $finalContent .= ($finalContent === '' ? '' : "\n\n").$additionalContent;
+        }
+
         return [
-            'content' => $content !== null && $content !== '' ? (string) $content : $rendered,
+            'content' => $finalContent,
             'values' => $values === [] ? null : $values,
             'template_id' => $template->id,
             'template_name' => $template->name,

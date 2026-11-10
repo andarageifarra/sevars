@@ -19,7 +19,7 @@ class RetentionResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
-            'classification' => $this->whenLoaded('classificationCode', fn () => [
+            'classification' => $this->whenLoaded('classificationCode', fn () => $this->classificationCode === null ? null : [
                 'id' => $this->classificationCode->id,
                 'code' => $this->classificationCode->code,
                 'title' => $this->classificationCode->title,

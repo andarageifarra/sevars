@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { createLetter, getLetter, getNextIncomingAgenda, updateLetter } from '@/api/letters'
-import { listClassifications } from '@/api/archive'
+import { listAllClassifications } from '@/api/archive'
 import AppButton from '@/components/AppButton.vue'
 import AppSelect from '@/components/AppSelect.vue'
+import ClassificationPicker from '@/components/ClassificationPicker.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileUploader from '@/components/FileUploader.vue'
@@ -36,28 +37,12 @@ const existingFile = ref(null)
 const removeFile = ref(false)
 const fieldErrors = ref({})
 const formError = ref('')
+const formElement = ref(null)
 const saving = ref(false)
 const loading = ref(isEdit)
 const loadError = ref('')
 const agendaPreview = ref('')
 const classificationCodes = ref([])
-const classificationOptions = computed(() => {
-  const options = []
-  const visited = new Set()
-  const appendChildren = (parentId, depth) => {
-    for (const code of classificationCodes.value.filter((item) => (item.parent_id ?? null) === parentId)) {
-      if (visited.has(code.id)) continue
-      visited.add(code.id)
-      options.push({
-        value: String(code.id),
-        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}`,
-      })
-      appendChildren(code.id, depth + 1)
-    }
-  }
-  appendChildren(null, 0)
-  return options
-})
 
 function onFilesSelected(file) {
   pickedFile.value = file
@@ -103,6 +88,13 @@ async function handleSubmit() {
   if (saving.value) return
   fieldErrors.value = {}
   formError.value = ''
+  const firstInvalidField = formElement.value?.querySelector(':invalid')
+  if (firstInvalidField) {
+    firstInvalidField.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    firstInvalidField.focus({ preventScroll: true })
+    firstInvalidField.reportValidity()
+    return
+  }
   saving.value = true
   try {
     if (isEdit) {
@@ -119,6 +111,8 @@ async function handleSubmit() {
         Object.entries(apiError.errors || {}).map(([key, messages]) => [key, messages?.[0] ?? 'Tidak valid.']),
       )
       formError.value = 'Periksa kembali isian formulir.'
+      await nextTick()
+      focusFirstInvalidField()
     } else {
       formError.value = apiError.message
     }
@@ -127,10 +121,21 @@ async function handleSubmit() {
   }
 }
 
+function focusFirstInvalidField() {
+  const invalidField = formElement.value?.querySelector('.has-error, [aria-invalid="true"]')
+  if (!invalidField) return
+  const control = invalidField.matches('input, select, textarea, button, [tabindex]')
+    ? invalidField
+    : invalidField.querySelector('input, select, textarea, button, [tabindex]')
+  const target = control ?? invalidField
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  target.focus({ preventScroll: true })
+}
+
 onMounted(() => {
   if (isEdit) loadExisting()
   else getNextIncomingAgenda().then(({ data }) => { agendaPreview.value = data.data.registration_number }).catch(() => {})
-  listClassifications({ per_page: 100 }).then(({ data }) => { classificationCodes.value = data.data ?? [] }).catch(() => {})
+  listAllClassifications({ active_only: true }).then((codes) => { classificationCodes.value = codes }).catch(() => {})
 })
 </script>
 
@@ -138,7 +143,6 @@ onMounted(() => {
   <div class="sev-page">
     <PageHeader
       :title="isEdit ? 'Ubah Surat Masuk' : 'Catat Surat Masuk'"
-      :description="isEdit ? 'Perbarui catatan surat. Status dikendalikan oleh alur disposisi.' : 'Catat surat yang diterima sekolah beserta berkas pendukungnya.'"
       :breadcrumb="[
         { label: 'Surat Masuk', to: '/app/surat-masuk' },
         { label: isEdit ? 'Ubah' : 'Baru' },
@@ -158,61 +162,46 @@ onMounted(() => {
       </EmptyState>
     </div>
 
-    <form v-else class="sev-doc-frame sev-form" novalidate @submit.prevent="handleSubmit">
+    <form ref="formElement" v-else class="sev-doc-frame sev-form" novalidate @submit.prevent="handleSubmit">
       <div class="sev-form__body">
       <div v-if="formError" class="sev-alert" role="alert">{{ formError }}</div>
 
       <div class="sev-form__grid">
-        <div class="sev-field">
-          <span class="sev-field__label">Nomor agenda internal</span>
-          <p class="sev-doc-number">{{ isEdit ? form.registration_number : agendaPreview || 'Dibuat otomatis saat disimpan' }}</p>
-          <p class="sev-caption">Nomor agenda sekolah; berbeda dari nomor asli pada surat.</p>
-        </div>
         <TextInput
           v-model="form.letter_number"
           label="Nomor surat"
           placeholder="mis. 421/114/SMK11/II/2026"
+          hint="Salin nomor yang tercetak pada surat dari pengirim."
           required
           :error="fieldErrors.letter_number || ''"
-        />
-      </div>
-
-      <AppSelect
-        v-model="form.classification_code_id"
-        label="Klasifikasi urusan arsip"
-        hint="Opsional saat pencatatan; dapat dilengkapi saat surat diarsipkan."
-        :options="[
-          { value: '', label: 'Pilih klasifikasi arsip' },
-          ...classificationOptions,
-        ]"
-        :error="fieldErrors.classification_code_id || ''"
-      />
-
-      <div class="sev-form__grid">
-        <TextInput
-          v-model="form.letter_date"
-          label="Tanggal surat"
-          type="date"
-          required
-          :error="fieldErrors.letter_date || ''"
         />
         <TextInput
           v-model="form.received_date"
           label="Tanggal diterima"
           type="date"
+          hint="Tanggal surat diterima atau dicatat oleh sekolah."
           required
-          hint="Harus sama dengan atau setelah tanggal surat."
           :error="fieldErrors.received_date || ''"
         />
       </div>
+      <div class="sev-form__grid">
+        <TextInput
+          v-model="form.letter_date"
+          label="Tanggal surat"
+          type="date"
+          hint="Tanggal yang tercetak pada surat dari pengirim."
+          required
+          :error="fieldErrors.letter_date || ''"
+        />
+        <TextInput
+          v-model="form.sender"
+          label="Pengirim / instansi"
+          placeholder="Instansi / nama pengirim"
+          required
+          :error="fieldErrors.sender || ''"
+        />
+      </div>
 
-      <TextInput
-        v-model="form.sender"
-        label="Pengirim"
-        placeholder="Instansi / nama pengirim"
-        required
-        :error="fieldErrors.sender || ''"
-      />
       <TextInput
         v-model="form.subject"
         label="Perihal"
@@ -220,38 +209,16 @@ onMounted(() => {
         required
         :error="fieldErrors.subject || ''"
       />
-      <AppTextarea
-        v-model="form.description"
-        label="Keterangan"
-        placeholder="Catatan tambahan (opsional)"
-        :rows="3"
-        :error="fieldErrors.description || ''"
-      />
-      <AppSelect
-        v-model="form.priority"
-        label="Prioritas"
-        :options="[
-          { value: 'normal', label: 'Biasa' },
-          { value: 'important', label: 'Penting' },
-          { value: 'urgent', label: 'Segera' },
-        ]"
-        :error="fieldErrors.priority || ''"
-      />
-      <AppSelect
-        v-model="form.letter_nature"
-        label="Sifat surat"
-        required
-        :options="[
-          { value: '', label: 'Pilih sifat surat' },
-          { value: 'very_urgent', label: 'Sangat Segera' },
-          { value: 'urgent', label: 'Segera' },
-          { value: 'confidential', label: 'Rahasia' },
-        ]"
-        :error="fieldErrors.letter_nature || ''"
+
+      <ClassificationPicker
+        v-model="form.classification_code_id"
+        label="Klasifikasi urusan arsip"
+        :classifications="classificationCodes"
+        :error="fieldErrors.classification_code_id || ''"
       />
 
-      <div class="sev-form__file">
-        <p class="sev-field__label">Berkas pendukung (PDF, DOC/DOCX, JPG/JPEG, atau PNG · maks 10 MB)</p>
+      <div class="sev-form__file" :class="{ 'has-error': fieldErrors.file }">
+        <p class="sev-field__label">Berkas lampiran (PDF, DOC/DOCX, JPG/JPEG, atau PNG · maks 10 MB)</p>
         <FileUploader
           accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
           :max-size-mb="10"
@@ -271,6 +238,33 @@ onMounted(() => {
         </div>
       </div>
 
+      <fieldset class="sev-additional-fields">
+        <legend class="sev-field__label">Informasi tambahan</legend>
+        <div class="sev-field">
+          <span class="sev-field__label">No. agenda</span>
+          <p class="sev-doc-number">{{ isEdit ? form.registration_number : agendaPreview || '—' }}</p>
+        </div>
+        <AppTextarea
+          v-model="form.description"
+          label="Keterangan"
+          placeholder="Catatan tambahan (opsional)"
+          :rows="3"
+          :error="fieldErrors.description || ''"
+        />
+      <AppSelect
+        v-model="form.letter_nature"
+        label="Sifat surat (Ket.)"
+        required
+        :options="[
+          { value: '', label: 'Pilih sifat surat' },
+          { value: 'very_urgent', label: 'SS — Sangat segera' },
+          { value: 'urgent', label: 'S — Segera' },
+          { value: 'confidential', label: 'R — Rahasia' },
+        ]"
+        :error="fieldErrors.letter_nature || ''"
+      />
+      </fieldset>
+
       <div class="sev-form__actions">
         <AppButton variant="secondary" to="/app/surat-masuk">Batal</AppButton>
         <AppButton type="submit" variant="primary" :loading="saving">
@@ -287,6 +281,8 @@ onMounted(() => {
 .sev-form__body { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
 .sev-form__loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
 .sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+.sev-additional-fields { display: grid; gap: var(--space-sm); padding: var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sev-additional-fields legend { padding: 0 var(--space-xs); }
 .sev-alert {
   margin: 0; padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-md); font-size: var(--text-sm);

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Archive;
+use App\Models\Category;
+use App\Models\ClassificationCode;
 use App\Models\Disposition;
 use App\Models\IncomingLetter;
 use App\Models\LetterTemplate;
@@ -36,6 +38,10 @@ class ReportController extends Controller
 
         if ($user->hasRole('kepala_sekolah')) {
             return response()->json(['data' => $this->kepalaSummary($user)]);
+        }
+
+        if ($user->hasRole('kepala_tu')) {
+            return response()->json(['data' => $this->kepalaTuSummary($user)]);
         }
 
         Gate::authorize('viewAny', IncomingLetter::class);
@@ -201,8 +207,8 @@ class ReportController extends Controller
             'my_dispositions_sent' => $this->statusCounts(
                 Disposition::where('from_user_id', $user->id), Disposition::allowedStatuses()
             ),
-            'dispositions_assigned_to_me' => Disposition::where('to_user_id', $user->id)
-                ->where('status', Disposition::STATUS_PENDING)->count(),
+            'dispositions_assigned_to_me' => $this->actionableDispositions($user),
+            'dispositions_actionable_to_me' => $this->actionableDispositions($user),
             'dispositions_active' => Disposition::where('to_user_id', $user->id)
                 ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])->count(),
             'deadlines_approaching' => Disposition::where('to_user_id', $user->id)
@@ -213,8 +219,7 @@ class ReportController extends Controller
                 ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
                 ->whereNotNull('due_at')
                 ->where('due_at', '<', now())->count(),
-            'my_pending_signatures' => Signature::where('signer_id', $user->id)
-                ->where('status', Signature::STATUS_PENDING)->count(),
+            'my_pending_signatures' => $this->actionableSignatures($user),
             'templates' => [
                 'active' => LetterTemplate::where('status', LetterTemplate::STATUS_ACTIVE)->count(),
             ],
@@ -241,14 +246,28 @@ class ReportController extends Controller
             'dispositions_to_me' => $this->statusCounts(
                 Disposition::where('to_user_id', $user->id), Disposition::allowedStatuses()
             ),
-            'my_pending_signatures' => Signature::where('signer_id', $user->id)
-                ->where('status', Signature::STATUS_PENDING)->count(),
+            'dispositions_actionable_to_me' => $this->actionableDispositions($user),
+            'my_pending_signatures' => $this->actionableSignatures($user),
             'my_approvals' => [
                 'approved' => OutgoingLetterApproval::where('approver_id', $user->id)
                     ->where('decision', OutgoingLetterApproval::DECISION_APPROVED)->count(),
                 'rejected' => OutgoingLetterApproval::where('approver_id', $user->id)
                     ->where('decision', OutgoingLetterApproval::DECISION_REJECTED)->count(),
             ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function kepalaTuSummary(User $user): array
+    {
+        return [
+            'scope' => 'kepala_tu',
+            'incoming_letters' => $this->statusCounts(IncomingLetter::query(), IncomingLetter::allowedStatuses()),
+            'dispositions_to_forward' => $this->dispositionsToForward(),
+            'dispositions_actionable_to_me' => $this->actionableDispositions($user),
+            'my_pending_signatures' => $this->actionableSignatures($user),
         ];
     }
 
@@ -266,6 +285,42 @@ class ReportController extends Controller
         return $counts;
     }
 
+    private function actionableDispositions(User $user): int
+    {
+        return Disposition::query()
+            ->where('to_user_id', $user->id)
+            ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+            ->whereNotNull('forwarded_at')
+            ->count();
+    }
+
+    private function dispositionsToForward(): int
+    {
+        return Disposition::query()
+            ->where('status', Disposition::STATUS_PENDING)
+            ->whereNull('forwarded_at')
+            ->count();
+    }
+
+    private function actionableSignatures(User $user): int
+    {
+        return Signature::query()
+            ->where('signer_id', $user->id)
+            ->where('status', Signature::STATUS_PENDING)
+            ->whereHas('outgoingLetter', fn (Builder $query) => $query->where('status', OutgoingLetter::STATUS_APPROVED))
+            ->where(function (Builder $query): void {
+                $query->where('mode', Signature::MODE_PARALLEL)
+                    ->orWhereNotExists(function ($subquery): void {
+                        $subquery->selectRaw('1')
+                            ->from('signatures as earlier_signatures')
+                            ->whereColumn('earlier_signatures.outgoing_letter_id', 'signatures.outgoing_letter_id')
+                            ->whereColumn('earlier_signatures.sign_order', '<', 'signatures.sign_order')
+                            ->where('earlier_signatures.status', Signature::STATUS_PENDING);
+                    });
+            })
+            ->count();
+    }
+
     /**
      * @return array<string, int>
      */
@@ -279,7 +334,7 @@ class ReportController extends Controller
     }
 
     /**
-     * @return array<string, array{by_category: array<int, array{label: string, count: int}>, by_classification: array<int, array{label: string, count: int}>}>
+     * @return array<string, array{by_category: array<int, array{category_id: int|null, parent_id: int|null, depth: int, label: string, count: int}>, by_classification: array<int, array{classification_code_id: int|null, parent_id: int|null, depth: int, label: string, count: int}>}>
      */
     private function archiveBreakdown(): array
     {
@@ -289,38 +344,132 @@ class ReportController extends Controller
             'incoming' => IncomingLetter::class,
             'outgoing' => OutgoingLetter::class,
         ] as $kind => $model) {
-            $categories = Archive::query()
+            $categoryDirectCounts = Archive::query()
                 ->where('archives.archivable_type', $model)
                 ->leftJoin('categories', 'categories.id', '=', 'archives.category_id')
-                ->selectRaw('categories.name as label, COUNT(archives.id) as count')
-                ->groupBy('categories.id', 'categories.name')
-                ->orderBy('categories.name')
+                ->selectRaw('categories.id, COUNT(archives.id) as count')
+                ->groupBy('categories.id')
                 ->get()
-                ->map(fn ($row) => [
-                    'label' => $row->label ?? 'Tanpa kategori',
-                    'count' => (int) $row->count,
-                ])
+                ->mapWithKeys(fn ($row) => [$row->id === null ? 0 : (int) $row->id => (int) $row->count])
+                ->all();
+            $categories = Category::query()->orderBy('name')->get(['id', 'parent_id', 'name']);
+            $categoryCounts = [];
+            $countForCategory = function (Category $category, array $visited = []) use (&$countForCategory, &$categoryCounts, $categories, $categoryDirectCounts): int {
+                if (isset($categoryCounts[$category->id])) {
+                    return $categoryCounts[$category->id];
+                }
+
+                if (isset($visited[$category->id])) {
+                    return 0;
+                }
+                $visited[$category->id] = true;
+                $total = $categoryDirectCounts[$category->id] ?? 0;
+                foreach ($categories->where('parent_id', $category->id) as $child) {
+                    $total += $countForCategory($child, $visited);
+                }
+                $categoryCounts[$category->id] = $total;
+
+                return $total;
+            };
+            foreach ($categories as $category) {
+                $countForCategory($category);
+            }
+
+            $categoryById = $categories->keyBy('id');
+            $categoryBreakdown = $categories
+                ->filter(fn (Category $category) => ($categoryCounts[$category->id] ?? 0) > 0)
+                ->map(function (Category $category) use ($categoryCounts, $categoryById): array {
+                    $depth = 0;
+                    $parentId = $category->parent_id;
+                    while ($parentId !== null) {
+                        $depth++;
+                        $parentId = $categoryById->get($parentId)?->parent_id;
+                    }
+
+                    return [
+                        'category_id' => $category->id,
+                        'parent_id' => $category->parent_id,
+                        'depth' => $depth,
+                        'label' => $category->name,
+                        'count' => $categoryCounts[$category->id] ?? 0,
+                    ];
+                })
                 ->values()
                 ->all();
+            if (($categoryDirectCounts[0] ?? 0) > 0) {
+                $categoryBreakdown[] = [
+                    'category_id' => null,
+                    'parent_id' => null,
+                    'depth' => 0,
+                    'label' => 'Tanpa kategori',
+                    'count' => $categoryDirectCounts[0],
+                ];
+            }
 
-            $classifications = Archive::query()
+            $directCounts = Archive::query()
                 ->where('archives.archivable_type', $model)
                 ->leftJoin('classification_codes', 'classification_codes.id', '=', 'archives.classification_code_id')
-                ->selectRaw('classification_codes.code, classification_codes.title, COUNT(archives.id) as count')
-                ->groupBy('classification_codes.id', 'classification_codes.code', 'classification_codes.title')
-                ->orderBy('classification_codes.code')
+                ->selectRaw('classification_codes.id, COUNT(archives.id) as count')
+                ->groupBy('classification_codes.id')
                 ->get()
-                ->map(fn ($row) => [
-                    'label' => $row->code !== null
-                        ? "{$row->code} — {$row->title}"
-                        : 'Tanpa klasifikasi',
-                    'count' => (int) $row->count,
-                ])
+                ->mapWithKeys(fn ($row) => [$row->id === null ? 0 : (int) $row->id => (int) $row->count])
+                ->all();
+            $codes = ClassificationCode::query()->orderBy('code')->get(['id', 'parent_id', 'code', 'title']);
+            $counts = [];
+            $countFor = function (ClassificationCode $code, array $visited = []) use (&$countFor, &$counts, $codes, $directCounts): int {
+                if (isset($counts[$code->id])) {
+                    return $counts[$code->id];
+                }
+
+                if (isset($visited[$code->id])) {
+                    return 0;
+                }
+                $visited[$code->id] = true;
+                $total = $directCounts[$code->id] ?? 0;
+                foreach ($codes->where('parent_id', $code->id) as $child) {
+                    $total += $countFor($child, $visited);
+                }
+                $counts[$code->id] = $total;
+
+                return $total;
+            };
+            foreach ($codes as $code) {
+                $countFor($code);
+            }
+
+            $classificationById = $codes->keyBy('id');
+            $classifications = $codes
+                ->filter(fn (ClassificationCode $code) => ($counts[$code->id] ?? 0) > 0)
+                ->map(function (ClassificationCode $code) use ($counts, $classificationById): array {
+                    $depth = 0;
+                    $parentId = $code->parent_id;
+                    while ($parentId !== null) {
+                        $depth++;
+                        $parentId = $classificationById->get($parentId)?->parent_id;
+                    }
+
+                    return [
+                        'classification_code_id' => $code->id,
+                        'parent_id' => $code->parent_id,
+                        'depth' => $depth,
+                        'label' => "{$code->code} — {$code->title}",
+                        'count' => $counts[$code->id] ?? 0,
+                    ];
+                })
                 ->values()
                 ->all();
+            if (($directCounts[0] ?? 0) > 0) {
+                $classifications[] = [
+                    'classification_code_id' => null,
+                    'parent_id' => null,
+                    'depth' => 0,
+                    'label' => 'Tanpa klasifikasi',
+                    'count' => $directCounts[0],
+                ];
+            }
 
             $breakdown[$kind] = [
-                'by_category' => $categories,
+                'by_category' => $categoryBreakdown,
                 'by_classification' => $classifications,
             ];
         }

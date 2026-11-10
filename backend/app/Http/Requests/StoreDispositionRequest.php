@@ -28,7 +28,14 @@ class StoreDispositionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'to_user_id' => [
+            'assignments' => ['required_without:target_unit', 'array', 'min:1'],
+            'assignments.*.target_unit' => [
+                'required',
+                'string',
+                Rule::in(array_keys(Disposition::allowedTargetUnits())),
+                'distinct',
+            ],
+            'assignments.*.to_user_id' => [
                 'required',
                 'integer',
                 'exists:users,id',
@@ -39,9 +46,22 @@ class StoreDispositionRequest extends FormRequest
                     }
                 },
             ],
-            'instruction' => ['required', 'string', Rule::in(Disposition::allowedInstructions())],
+            'target_unit' => ['required_without:assignments', 'string', Rule::in(array_keys(Disposition::allowedTargetUnits()))],
+            'to_user_id' => [
+                'required_without:assignments',
+                'integer',
+                'exists:users,id',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $target = User::find($value);
+                    if ($target === null || ! $target->isActive()) {
+                        $fail('Penerima disposisi harus akun yang aktif.');
+                    }
+                },
+            ],
+            'instructions' => ['required_without:instruction', 'array', 'min:1'],
+            'instructions.*' => ['required', 'string', Rule::in(Disposition::allowedInstructions()), 'distinct'],
+            'instruction' => ['required_without:instructions', 'string', Rule::in(Disposition::allowedInstructions())],
             'instruction_note' => ['nullable', 'string', 'max:2000'],
-            'target_unit' => ['required', 'string', Rule::in(array_keys(Disposition::allowedTargetUnits()))],
             'due_at' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }

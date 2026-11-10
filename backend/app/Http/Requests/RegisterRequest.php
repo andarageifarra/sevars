@@ -22,13 +22,23 @@ class RegisterRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255', 'regex:/^[A-Z0-9._%+-]+@gmail\.com$/i', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => ['sometimes', 'string', 'in:'.Role::STAF_TU],
             'nip' => ['nullable', 'string', 'max:32', 'unique:users,nip'],
             'position' => ['nullable', 'string', 'max:128'],
             'phone' => ['nullable', 'string', 'max:32'],
-            'signature_image' => ['required', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
+            'signature_image' => ['sometimes', 'image', 'mimes:jpg,jpeg,png', 'max:2048'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'email.regex' => 'Email harus menggunakan domain @gmail.com.',
         ];
     }
 }

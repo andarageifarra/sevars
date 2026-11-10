@@ -30,15 +30,15 @@ class OutgoingLetterDocumentService
             throw new RuntimeException('Surat belum memiliki nomor resmi dan QR verifikasi aktif.');
         }
 
-        $logoPath = public_path('logo_11.png');
-        if (! is_file($logoPath)) {
-            throw new RuntimeException('Logo resmi SMKN 11 Bandung tidak ditemukan.');
+        $letterheadSealPath = public_path('logo_pemprov_jabar.png');
+        if (! is_file($letterheadSealPath)) {
+            throw new RuntimeException('Lambang resmi Provinsi Jawa Barat untuk kop surat tidak ditemukan.');
         }
 
         $verificationUrl = rtrim(config('app.frontend_url'), '/').'/verifikasi/'.$qr->code;
         $qrSvg = (string) QrCode::format('svg')->size(220)->margin(1)->generate($verificationUrl);
-        $signatureDataUri = null;
-        if ($letter->signer?->signature_image_path) {
+        $signatureDataUri = $letter->signer?->signatureImageDataUri();
+        if ($signatureDataUri === null && $letter->signer?->signature_image_path) {
             $signatureDisk = Storage::disk('public');
             $signaturePath = $letter->signer->signature_image_path;
             if (! $signatureDisk->exists($signaturePath)) {
@@ -52,14 +52,36 @@ class OutgoingLetterDocumentService
             'issuedDate' => Carbon::parse($letter->issued_at)->locale('id')->translatedFormat('d F Y'),
             'approverName' => $letter->signer?->name,
             'approverPosition' => $letter->signer?->position ?: 'Kepala Sekolah',
-            'logoDataUri' => 'data:image/png;base64,'.base64_encode((string) file_get_contents($logoPath)),
+            'approverNip' => $letter->signer?->nip,
+            'approverRankGrade' => $letter->signer?->rank_grade,
+            'letterheadSealDataUri' => 'data:image/png;base64,'.base64_encode((string) file_get_contents($letterheadSealPath)),
             'qrDataUri' => 'data:image/svg+xml;base64,'.base64_encode($qrSvg),
             'signatureDataUri' => $signatureDataUri,
             'verificationUrl' => $verificationUrl,
             'verificationCode' => $qr->code,
-        ])->setPaper('a4')->output();
+        ])->setPaper([0, 0, 609.4488, 935.4331]);
+        $pdf->render();
+        $pdf->getDomPDF()->getCanvas()->page_script(
+            static function ($pageNumber, $pageCount, $canvas, $fontMetrics): void {
+                if ($pageNumber >= $pageCount) {
+                    return;
+                }
 
-        $disk->put($path, $this->attachments->appendToPdf($pdf, $letter->attachments ?? []));
+                $text = '…';
+                $font = $fontMetrics->getFont('serif');
+                $width = $fontMetrics->getTextWidth($text, $font, 12);
+                $canvas->page_text(
+                    $canvas->get_width() - 56.69 - $width,
+                    $canvas->get_height() - 56.69,
+                    $text,
+                    $font,
+                    12
+                );
+            }
+        );
+        $pdfOutput = $pdf->output();
+
+        $disk->put($path, $this->attachments->appendToPdf($pdfOutput, $letter->attachments ?? []));
 
         return $path;
     }
@@ -71,6 +93,6 @@ class OutgoingLetterDocumentService
 
     private function path(OutgoingLetter $letter): string
     {
-        return "outgoing-letters/final/v2/{$letter->id}.pdf";
+        return "outgoing-letters/final/v4/{$letter->id}.pdf";
     }
 }

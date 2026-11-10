@@ -279,4 +279,26 @@ class IncomingLetterTest extends TestCase
         $this->assertCount(1, $filtered->json('data'));
         $this->assertSame('disposed', $filtered->json('data.0.status'));
     }
+
+    public function test_registry_can_filter_by_excel_control_card_nature(): void
+    {
+        IncomingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'letter_nature' => 'very_urgent',
+        ]);
+        IncomingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'letter_nature' => 'confidential',
+        ]);
+
+        Sanctum::actingAs($this->staf);
+        $this->getJson('/api/v1/incoming-letters?letter_nature=very_urgent')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.letter_nature', 'very_urgent');
+
+        $this->getJson('/api/v1/incoming-letters?letter_nature=other')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('letter_nature');
+    }
 }

@@ -23,6 +23,7 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'nip' => $this->nip,
+            'rank_grade' => $this->rank_grade,
             'position' => $this->position,
             'phone' => $this->phone,
             'profile_photo_url' => $this->profile_photo_path
@@ -30,11 +31,12 @@ class UserResource extends JsonResource
                     'filename' => basename($this->profile_photo_path),
                 ], false)
                 : null,
-            'signature_image_url' => $this->signature_image_path
+            'signature_image_url' => $this->signatureImageDataUri()
+                ?? ($this->signature_image_path
                 ? $request->getSchemeAndHttpHost().route('api.signature-images.show', [
                     'filename' => basename($this->signature_image_path),
                 ], false)
-                : null,
+                : null),
             'status' => $this->status,
             'role' => $this->whenLoaded('role', fn () => [
                 'id' => $this->role->id,

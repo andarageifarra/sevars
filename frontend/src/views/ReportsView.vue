@@ -32,6 +32,7 @@ const loadError = ref('')
 const months = ref(6)
 const exporting = ref(null)
 const exportStatus = ref('')
+const exportIncomingNature = ref('')
 
 const scope = computed(() => summary.value?.scope ?? null)
 const archiveBreakdown = computed(() => summary.value?.archive_breakdown ?? null)
@@ -146,6 +147,9 @@ async function download(which) {
   try {
     const params = {}
     if (exportStatus.value) params.status = exportStatus.value
+    if (which === 'incoming' && exportIncomingNature.value) {
+      params.letter_nature = exportIncomingNature.value
+    }
     const response = which === 'incoming' ? await exportIncoming(params) : await exportOutgoing(params)
     if (!response.data || response.data.size === 0) {
       toast.error('Ekspor gagal. Berkas kosong.')
@@ -267,7 +271,7 @@ onMounted(fetchReports)
       <section class="sev-export" aria-label="Ekspor Excel">
         <div class="sev-export__text">
           <h2 class="sev-card-title">Filter ekspor</h2>
-          <p class="sev-caption">Sesuai data yang dapat Anda akses, dengan filter status opsional.</p>
+          <p class="sev-caption">Sesuai data yang dapat Anda akses, dengan filter status dan sifat surat masuk.</p>
         </div>
         <div class="sev-export__controls">
           <AppSelect
@@ -285,6 +289,17 @@ onMounted(fetchReports)
               { value: 'issued', label: 'Terbit' },
               { value: 'signed', label: 'Ditandatangani' },
               { value: 'archived', label: 'Diarsipkan' },
+            ]"
+          />
+          <AppSelect
+            v-model="exportIncomingNature"
+            label="Filter sifat surat masuk"
+            hide-label
+            placeholder="Semua sifat surat masuk"
+            :options="[
+              { value: 'very_urgent', label: 'SS — Sangat segera' },
+              { value: 'urgent', label: 'S — Segera' },
+              { value: 'confidential', label: 'R — Rahasia' },
             ]"
           />
         </div>

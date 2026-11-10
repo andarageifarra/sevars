@@ -75,9 +75,9 @@ function blankForm() {
     password_confirmation: '',
     role_id: '',
     nip: '',
+    rank_grade: '',
     position: '',
     phone: '',
-    signature_image: null,
     status: 'active',
   }
 }
@@ -131,9 +131,9 @@ function openEdit(row) {
       password_confirmation: '',
       role_id: String(row.role?.id ?? ''),
       nip: row.nip ?? '',
+      rank_grade: row.rank_grade ?? '',
       position: row.position ?? '',
       phone: row.phone ?? '',
-      signature_image: null,
       status: row.status,
     },
     errors: {},
@@ -144,12 +144,15 @@ function openEdit(row) {
 
 async function handleSave() {
   if (editor.value.saving) return
-  editor.value.saving = true
   editor.value.errors = {}
+  if (!/^[A-Z0-9._%+-]+@gmail\.com$/i.test(editor.value.form.email.trim())) {
+    editor.value.errors = { email: ['Gunakan alamat email aktif yang berakhiran @gmail.com.'] }
+    return
+  }
+  editor.value.saving = true
   try {
     if (editor.value.id) {
       const form = { ...editor.value.form }
-      delete form.signature_image
       form.role_id = Number(form.role_id)
       if (!form.password) {
         delete form.password
@@ -160,16 +163,9 @@ async function handleSave() {
     } else {
       const form = new FormData()
       for (const [key, value] of Object.entries(editor.value.form)) {
-        if (key === 'signature_image') continue
         if (value !== null && value !== undefined) form.append(key, String(value))
       }
       form.set('role_id', String(editor.value.form.role_id))
-      if (editor.value.form.signature_image) {
-        form.set('signature_image', editor.value.form.signature_image)
-      } else {
-        editor.value.errors = { signature_image: ['Tanda tangan wajib diunggah.'] }
-        return
-      }
       await createUser(form)
       toast.success('Pengguna dibuat.')
     }
@@ -385,7 +381,17 @@ onMounted(() => fetchUsers(1))
       <form class="sev-modal-form" @submit.prevent="handleSave">
         <div class="sev-form__grid">
           <TextInput v-model="editor.form.name" label="Nama lengkap" required :error="fieldError('name')" />
-          <TextInput v-model="editor.form.email" label="Email" type="email" required :error="fieldError('email')" />
+          <TextInput
+            v-model="editor.form.email"
+            label="Email"
+            type="email"
+            placeholder="nama@gmail.com"
+            pattern="[A-Za-z0-9._%+-]+@[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm]"
+            title="Gunakan alamat email yang berakhiran @gmail.com."
+            hint="Gunakan alamat Gmail aktif."
+            required
+            :error="fieldError('email')"
+          />
         </div>
         <div class="sev-form__grid">
           <TextInput
@@ -425,17 +431,8 @@ onMounted(() => fetchUsers(1))
           <TextInput v-model="editor.form.nip" label="NIP (opsional)" :error="fieldError('nip')" />
           <TextInput v-model="editor.form.phone" label="Telepon (opsional)" :error="fieldError('phone')" />
         </div>
+        <TextInput v-model="editor.form.rank_grade" label="Pangkat/Golongan (opsional)" :error="fieldError('rank_grade')" />
         <TextInput v-model="editor.form.position" label="Jabatan (opsional)" :error="fieldError('position')" />
-        <label v-if="!editor.id" class="sev-user-signature">
-          <span class="sev-field__label">Tanda tangan pengguna (PNG/JPG, maks. 2 MB) *</span>
-          <input
-            type="file"
-            accept="image/png,image/jpeg"
-            required
-            @change="editor.form.signature_image = $event.target.files?.[0] ?? null"
-          />
-          <span v-if="fieldError('signature_image')" class="sev-field__error" role="alert">{{ fieldError('signature_image') }}</span>
-        </label>
       </form>
       <template #footer>
         <AppButton variant="secondary" @click="editor.open = false">Batal</AppButton>
@@ -466,7 +463,6 @@ onMounted(() => fetchUsers(1))
 .sev-row-actions { display: inline-flex; gap: 0.125rem; flex-wrap: wrap; justify-content: flex-end; }
 .sev-pagination-wrap { margin-top: var(--space-md); }
 .sev-modal-form { display: flex; flex-direction: column; gap: var(--space-md); }
-.sev-user-signature { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--text-sm); }
 .sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 @media (max-width: 640px) {
   .sev-form__grid { grid-template-columns: 1fr; }

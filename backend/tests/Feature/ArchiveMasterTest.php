@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\Archive;
 use App\Models\Category;
 use App\Models\ClassificationCode;
+use App\Models\IncomingLetter;
 use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\ClassificationCodeSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -143,9 +146,70 @@ class ArchiveMasterTest extends TestCase
             'parent_id' => $childId,
         ])->assertUnprocessable()->assertJsonValidationErrors('parent_id');
 
+        $this->patchJson("/api/v1/classification-codes/{$parentId}", ['is_active' => false])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('is_active');
+
+        $this->patchJson("/api/v1/classification-codes/{$childId}", ['is_active' => false])
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->getJson('/api/v1/classification-codes?active_only=true&per_page=100')
+            ->assertOk()
+            ->assertJsonMissing(['id' => $childId]);
+
         $this->getJson('/api/v1/classification-codes?per_page=100')
             ->assertOk()
             ->assertJsonPath('data.1.parent.title', 'Kepegawaian');
+    }
+
+    public function test_standard_classification_seeder_creates_active_three_level_groups_idempotently(): void
+    {
+        $this->seed(ClassificationCodeSeeder::class);
+        $this->seed(ClassificationCodeSeeder::class);
+
+        $root = ClassificationCode::where('code', '400')->firstOrFail();
+        $subject = ClassificationCode::where('code', '400.01')->firstOrFail();
+        $subSubject = ClassificationCode::where('code', '400.01.01')->firstOrFail();
+
+        $this->assertSame('Kesejahteraan Rakyat', $root->title);
+        $this->assertSame($root->id, $subject->parent_id);
+        $this->assertSame($subject->id, $subSubject->parent_id);
+        $this->assertTrue($root->is_active);
+        $this->assertSame(10, ClassificationCode::whereNull('parent_id')->count());
+    }
+
+    public function test_archive_classification_filter_includes_all_descendants(): void
+    {
+        $root = ClassificationCode::factory()->create(['code' => '400', 'title' => 'Kesejahteraan Rakyat']);
+        $child = ClassificationCode::factory()->create(['code' => '400.01', 'parent_id' => $root->id]);
+        $leaf = ClassificationCode::factory()->create(['code' => '400.01.01', 'parent_id' => $child->id]);
+        $other = ClassificationCode::factory()->create(['code' => '800', 'title' => 'Kepegawaian']);
+        $category = Category::factory()->create(['name' => 'Kategori utama']);
+        $subCategory = Category::factory()->create(['name' => 'Subkategori', 'parent_id' => $category->id]);
+
+        foreach ([$leaf, $other] as $index => $classification) {
+            $letter = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);
+            Archive::factory()->create([
+                'archivable_type' => IncomingLetter::class,
+                'archivable_id' => $letter->id,
+                'category_id' => $index === 0 ? $subCategory->id : null,
+                'classification_code_id' => $classification->id,
+                'archived_by' => $this->staf->id,
+            ]);
+        }
+
+        Sanctum::actingAs($this->admin);
+
+        $this->getJson("/api/v1/archives?classification_code_id={$root->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.classification.id', $leaf->id);
+
+        $this->getJson("/api/v1/archives?category_id={$category->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.category.id', $subCategory->id);
     }
 
     public function test_retention_crud_with_schedule(): void
@@ -163,6 +227,12 @@ class ArchiveMasterTest extends TestCase
             ->assertJsonPath('data.status', 'active');
 
         $id = $created->json('data.id');
+
+        $this->postJson('/api/v1/retentions', [
+            'name' => 'Jadwal tanpa klasifikasi',
+            'active_years' => 1,
+            'inactive_years' => 1,
+        ])->assertCreated()->assertJsonPath('data.classification', null);
 
         $this->postJson('/api/v1/retentions', [
             'name' => 'Invalid',

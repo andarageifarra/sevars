@@ -165,6 +165,48 @@ class ArchiveFlowTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_new_archives_use_classification_and_legacy_category_remains_readable(): void
+    {
+        $classification = ClassificationCode::factory()->create();
+        $category = Category::factory()->create();
+        $retention = Retention::factory()->create();
+        Sanctum::actingAs($this->staf);
+
+        $incoming = $this->processableIncoming();
+        $incomingResponse = $this->postJson("/api/v1/incoming-letters/{$incoming->id}/archive", [
+            'classification_code_id' => $classification->id,
+            'retention_id' => $retention->id,
+        ])->assertCreated();
+
+        $outgoing = OutgoingLetter::factory()->create([
+            'status' => OutgoingLetter::STATUS_ISSUED,
+            'created_by' => $this->staf->id,
+        ]);
+        $outgoingResponse = $this->postJson("/api/v1/outgoing-letters/{$outgoing->id}/archive", [
+            'classification_code_id' => $classification->id,
+            'retention_id' => $retention->id,
+        ])->assertCreated();
+
+        foreach ([$incomingResponse, $outgoingResponse] as $response) {
+            $archiveId = $response->json('data.id');
+            $this->getJson("/api/v1/archives/{$archiveId}")
+                ->assertOk()
+                ->assertJsonPath('data.classification.id', $classification->id)
+                ->assertJsonPath('data.category', null);
+        }
+
+        $legacy = $this->processableIncoming();
+        $legacyResponse = $this->postJson("/api/v1/incoming-letters/{$legacy->id}/archive", [
+            'category_id' => $category->id,
+            'retention_id' => $retention->id,
+        ])->assertCreated();
+
+        $this->getJson("/api/v1/archives/{$legacyResponse->json('data.id')}")
+            ->assertOk()
+            ->assertJsonPath('data.category.id', $category->id)
+            ->assertJsonPath('data.classification', null);
+    }
+
     public function test_phase_filters(): void
     {
         $m = $this->masters();

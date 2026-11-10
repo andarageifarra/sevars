@@ -171,17 +171,75 @@ class UserApprovalTest extends TestCase
 
         $this->post('/api/v1/users', [
             'name' => 'Kepala Sekolah',
-            'email' => 'kepala@example.com',
+            'email' => 'kepala@gmail.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'role_id' => $kepalaRoleId,
+            'nip' => '197704102011011001',
+            'rank_grade' => 'Pangkat/Golongan',
             'position' => 'Kepala Sekolah',
-            'signature_image' => UploadedFile::fake()->image('signature.png'),
-        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.status', User::STATUS_ACTIVE);
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.status', User::STATUS_ACTIVE)
+            ->assertJsonPath('data.nip', '197704102011011001')
+            ->assertJsonPath('data.rank_grade', 'Pangkat/Golongan')
+            ->assertJsonPath('data.signature_image_url', null);
 
         $this->postJson('/api/v1/login', [
-            'email' => 'kepala@example.com',
+            'email' => 'kepala@gmail.com',
             'password' => 'password123',
         ])->assertOk();
+    }
+
+    public function test_admin_cannot_create_account_with_non_gmail_address(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $this->post('/api/v1/users', [
+            'name' => 'Non Gmail',
+            'email' => 'user@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role_id' => Role::where('slug', Role::STAF_TU)->value('id'),
+        ], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+    }
+
+    public function test_user_can_save_png_signature_data_from_signature_pad(): void
+    {
+        Sanctum::actingAs($this->staf);
+        $image = UploadedFile::fake()->image('signature.png')->get();
+        $signatureData = 'data:image/png;base64,'.base64_encode($image);
+
+        $this->postJson("/api/v1/users/{$this->staf->id}/signature-image", [
+            'signature_data' => $signatureData,
+        ])->assertOk()
+            ->assertJsonPath('data.signature_image_url', $signatureData);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $this->staf->id,
+            'signature_image_data' => $signatureData,
+            'signature_image_path' => null,
+        ]);
+        $this->assertTrue($this->staf->fresh()->hasSignature());
+    }
+
+    public function test_user_cannot_save_invalid_signature_data(): void
+    {
+        Sanctum::actingAs($this->staf);
+
+        $this->postJson("/api/v1/users/{$this->staf->id}/signature-image", [
+            'signature_data' => 'data:image/png;base64,not-a-png',
+        ])->assertUnprocessable()->assertJsonValidationErrors('signature_data');
+    }
+
+    public function test_admin_cannot_update_account_to_non_gmail_address(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $this->patchJson("/api/v1/users/{$this->staf->id}", [
+            'email' => 'staf@example.com',
+        ])->assertUnprocessable()->assertJsonValidationErrors('email');
     }
 }

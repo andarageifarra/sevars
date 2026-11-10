@@ -37,6 +37,7 @@ class OutgoingLetterAttachmentService
                 }
 
                 $extension = strtolower(pathinfo($attachment['name'], PATHINFO_EXTENSION));
+                $attachmentPaper = 'a4';
                 if ($extension === 'pdf') {
                     $attachmentPaths[] = $source;
 
@@ -62,11 +63,12 @@ class OutgoingLetterAttachmentService
                     $temporaryFiles[] = $htmlPath;
                     IOFactory::createWriter($word, 'HTML')->save($htmlPath);
                     $html = (string) file_get_contents($htmlPath);
+                    $attachmentPaper = [0, 0, 609.4488, 935.4331];
                 } else {
                     throw new RuntimeException("Jenis lampiran {$attachment['name']} belum didukung.");
                 }
 
-                $convertedPdf = Pdf::loadHTML($html)->setPaper('a4')->output();
+                $convertedPdf = Pdf::loadHTML($html)->setPaper($attachmentPaper)->output();
                 file_put_contents($attachmentPdfPath, $convertedPdf);
                 $attachmentPaths[] = $attachmentPdfPath;
             }

@@ -17,9 +17,10 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleSeeder::class,
             UserSeeder::class,
-            IncomingLetterSeeder::class,
+            LegacySeedDataCleanupSeeder::class,
             LetterTemplateSeeder::class,
             ArchiveMasterSeeder::class,
+            ClassificationCodeSeeder::class,
         ]);
     }
 }

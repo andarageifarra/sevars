@@ -36,8 +36,9 @@ class LetterTemplateController extends Controller
         }
 
         $query->orderByDesc('id');
+        $perPage = min(max($request->integer('per_page', 15), 1), 100);
 
-        return LetterTemplateResource::collection($query->paginate(15))->response();
+        return LetterTemplateResource::collection($query->paginate($perPage))->response();
     }
 
     public function store(StoreLetterTemplateRequest $request): JsonResponse

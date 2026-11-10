@@ -12,9 +12,11 @@ use App\Http\Controllers\Api\V1\IncomingLetterController;
 use App\Http\Controllers\Api\V1\LetterTemplateController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OutgoingLetterController;
+use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\RetentionController;
 use App\Http\Controllers\Api\V1\RoleController;
+use App\Http\Controllers\Api\V1\SignatureController;
 use App\Http\Controllers\Api\V1\UserController;
 use App\Http\Controllers\Api\V1\VerifyController;
 use Illuminate\Support\Facades\Route;
@@ -38,6 +40,8 @@ Route::prefix('v1')->group(function () {
     // Public authentication.
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('/password/forgot', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1');
+    Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
 
     // Authenticated session. Show/update on users is policy-gated
     // (admins any account, users their own) inside the controller.
@@ -67,6 +71,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/incoming-letters/{incoming_letter}/dispositions', [DispositionController::class, 'store']);
         Route::post('/incoming-letters/{incoming_letter}/verify', [IncomingLetterController::class, 'verify']);
         Route::get('/dispositions/assigned', [DispositionController::class, 'assigned']);
+        Route::get('/dispositions/for-forwarding', [DispositionController::class, 'forForwarding']);
         Route::get('/dispositions/{disposition}', [DispositionController::class, 'show']);
         Route::patch('/dispositions/{disposition}', [DispositionController::class, 'update']);
         Route::patch('/dispositions/{disposition}/respond', [DispositionController::class, 'respond']);
@@ -90,6 +95,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/outgoing-letters/{outgoing_letter}/final-document', [OutgoingLetterController::class, 'finalDocument']);
         Route::get('/outgoing-letters/{outgoing_letter}/final-document/docx', [OutgoingLetterController::class, 'finalWordDocument']);
         Route::get('/outgoing-letters/{outgoing_letter}/qr', [OutgoingLetterController::class, 'qr']);
+        Route::get('/my-signatures', [SignatureController::class, 'mySignatures']);
+        Route::post('/signatures/{signature}/sign', [SignatureController::class, 'sign']);
 
         // Arsip + master data. Archiving is a terminal letter transition;
         // master-data mutations are admin/staf only via policies.

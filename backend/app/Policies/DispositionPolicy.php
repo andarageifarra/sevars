@@ -48,6 +48,11 @@ class DispositionPolicy
             && $disposition->forwarded_at === null;
     }
 
+    public function forwardAny(User $user): bool
+    {
+        return $user->hasRole('kepala_tu');
+    }
+
     /**
      * The sender may revise the instruction while still pending.
      * History is preserved: status flow and responses are append-only
