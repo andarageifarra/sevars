@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Gate;
 class SignatureController extends Controller
 {
     /**
-     * Pending Internal Signature (Demo) slots assigned to the
-     * authenticated user, newest first.
+     * Pending internal-signature slots assigned to the authenticated
+     * user, newest first.
      */
     public function mySignatures(Request $request): JsonResponse
     {

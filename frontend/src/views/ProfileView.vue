@@ -1,11 +1,10 @@
 <script setup>
-import { BriefcaseBusiness, CalendarDays, IdCard, KeyRound, Mail, Pencil, Phone, ShieldCheck } from 'lucide-vue-next'
+import { BriefcaseBusiness, IdCard, KeyRound, Pencil, Phone, ShieldCheck } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { toApiError } from '@/api/client'
 import { updateUser, uploadProfilePhoto } from '@/api/users'
 import AppButton from '@/components/AppButton.vue'
 import BaseModal from '@/components/BaseModal.vue'
-import PageHeader from '@/components/PageHeader.vue'
 import SignaturePadModal from '@/components/SignaturePadModal.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
@@ -33,15 +32,6 @@ const initials = computed(() => {
   const name = auth.user?.name ?? '?'
   return name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('')
 })
-
-function formatDate(iso) {
-  if (!iso) return '—'
-  try {
-    return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-  } catch {
-    return '—'
-  }
-}
 
 function openEdit() {
   editModal.value = {
@@ -116,10 +106,7 @@ function fieldError(errors, key) {
 
 <template>
   <div class="sev-page">
-    <PageHeader
-      title="Profil"
-      description="Kelola informasi pribadi dan keamanan akun Anda."
-    />
+    <h1 class="sev-visually-hidden">Profil</h1>
 
     <div class="sev-profile-grid">
       <section class="sev-group sev-profile-card" aria-label="Identitas akun">
@@ -137,7 +124,6 @@ function fieldError(errors, key) {
             <span class="sev-photo-picker__edit" aria-hidden="true"><Pencil /></span>
           </button>
           <div class="sev-identity__info">
-            <span class="sev-profile-card__eyebrow">PROFIL AKUN</span>
             <h2 class="sev-identity__name">{{ auth.user?.name }}</h2>
             <p class="sev-caption">{{ auth.user?.email }}</p>
             <div class="sev-identity__badges">
@@ -148,7 +134,7 @@ function fieldError(errors, key) {
         </div>
 
         <div class="sev-profile-card__section-head">
-          <div><span class="sev-profile-card__eyebrow">DATA TERSIMPAN</span><h3>Informasi akun</h3></div>
+          <h3>Informasi akun</h3>
           <AppButton variant="secondary" size="sm" @click="openEdit"><Pencil aria-hidden="true" /> Ubah profil</AppButton>
         </div>
         <div class="sev-profile-info-grid">
@@ -164,19 +150,12 @@ function fieldError(errors, key) {
             <span class="sev-profile-info__icon"><Phone aria-hidden="true" /></span>
             <span><small>Nomor telepon</small><strong>{{ auth.user.phone }}</strong></span>
           </div>
-          <div class="sev-profile-info">
-            <span class="sev-profile-info__icon"><CalendarDays aria-hidden="true" /></span>
-            <span><small>Terdaftar sejak</small><strong>{{ formatDate(auth.user?.created_at) }}</strong></span>
-          </div>
         </div>
         <div v-if="auth.hasRole('kepala_sekolah')" class="sev-profile-signature">
           <div>
-            <span class="sev-profile-card__eyebrow">TANDA TANGAN AKUN</span>
             <img v-if="auth.user?.signature_image_url" :src="auth.user.signature_image_url" alt="Tanda tangan akun" />
-            <p class="sev-caption">
-              Gambar ini ditampilkan pada surat keluar yang Anda setujui. QR verifikasi TTE merupakan elemen terpisah.
-            </p>
-            <p v-if="!auth.user?.signature_image_url" class="sev-caption">Belum ada tanda tangan. Buat sebelum menyetujui surat keluar.</p>
+            <p v-if="auth.user?.signature_image_url" class="sev-caption">Digunakan pada surat keluar yang Anda setujui.</p>
+            <p v-else class="sev-caption">Belum ada tanda tangan.</p>
           </div>
           <AppButton
             variant="secondary"
@@ -189,22 +168,11 @@ function fieldError(errors, key) {
       </section>
 
       <aside class="sev-profile-side">
-        <section class="sev-group sev-profile-access" aria-label="Akses akun">
-          <div class="sev-profile-side__head">
-            <span class="sev-profile-side__icon"><ShieldCheck aria-hidden="true" /></span>
-            <div><span class="sev-profile-card__eyebrow">AKSES SISTEM</span><h3>Akun SEVARS</h3></div>
-          </div>
-          <div class="sev-profile-access__row"><span>Peran</span><strong>{{ roleLabel }}</strong></div>
-          <div class="sev-profile-access__row"><span>Status akun</span><StatusBadge :tone="statusTone">{{ statusLabel }}</StatusBadge></div>
-          <div class="sev-profile-access__row"><span>Email</span><strong class="sev-profile-access__email"><Mail aria-hidden="true" />{{ auth.user?.email }}</strong></div>
-        </section>
-
         <section class="sev-group sev-profile-security" aria-label="Keamanan akun">
           <div class="sev-profile-side__head">
-            <span class="sev-profile-side__icon"><KeyRound aria-hidden="true" /></span>
-            <div><span class="sev-profile-card__eyebrow">KEAMANAN</span><h3>Kata sandi</h3></div>
+            <span class="sev-profile-side__icon"><ShieldCheck aria-hidden="true" /></span>
+            <div><h3>Keamanan</h3></div>
           </div>
-          <p>Perbarui kata sandi secara berkala untuk menjaga keamanan akun Anda.</p>
           <AppButton variant="secondary" block @click="passwordModal.open = true"><KeyRound aria-hidden="true" /> Ubah kata sandi</AppButton>
         </section>
       </aside>
@@ -297,11 +265,6 @@ function fieldError(errors, key) {
 .sev-profile-side__head { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.85rem; }
 .sev-profile-side__icon { display: grid; width: 2.5rem; height: 2.5rem; flex: 0 0 2.5rem; place-items: center; border-radius: 0.75rem; background: var(--primary-soft); color: var(--primary); }
 .sev-profile-side__icon svg { width: 1.2rem; height: 1.2rem; }
-.sev-profile-access__row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.7rem 0; border-top: 1px solid var(--divider); color: var(--text-muted); font-size: var(--text-xs); }
-.sev-profile-access__row > strong { color: var(--text-primary); font-size: var(--text-sm); font-weight: var(--font-semibold); text-align: right; }
-.sev-profile-access__email { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 65%; overflow-wrap: anywhere; }
-.sev-profile-access__email svg { width: 0.875rem; height: 0.875rem; flex: 0 0 auto; color: var(--primary); }
-.sev-profile-security p { margin: 0 0 0.9rem; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
 .sev-profile-security :deep(.sev-btn) { min-height: 2.75rem; }
 .sev-modal-form { display: flex; flex-direction: column; gap: var(--space-md); }
 

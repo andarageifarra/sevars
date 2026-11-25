@@ -13,7 +13,7 @@ import PageHeader from '@/components/PageHeader.vue'
     />
     <div>
       <EmptyState
-        title="403 — Akses ditolak"
+        title="403: Akses ditolak"
         description="Anda tidak memiliki kewenangan untuk halaman ini. Kembali ke dasbor untuk melanjutkan."
       >
         <template #action>

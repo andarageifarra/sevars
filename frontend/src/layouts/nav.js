@@ -8,13 +8,13 @@
 import {
   Archive,
   BarChart3,
+  DatabaseBackup,
   FileText,
   History,
   Inbox,
   LayoutDashboard,
   ListChecks,
   Send,
-  Settings,
   Users,
 } from 'lucide-vue-next'
 
@@ -53,7 +53,7 @@ export const NAV_SECTIONS = [
     items: [
       { to: '/app/pengguna', label: 'Pengguna', icon: Users, roles: ['admin'] },
       { to: '/app/aktivitas', label: 'Aktivitas', icon: History, roles: ['admin'] },
-      { to: '/app/pengaturan', label: 'Pengaturan', icon: Settings, roles: ['admin'] },
+      { to: '/app/pengaturan', label: 'Backup', icon: DatabaseBackup, roles: ['admin'] },
     ],
   },
 ]

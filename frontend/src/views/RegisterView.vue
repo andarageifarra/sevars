@@ -62,7 +62,7 @@ async function handleRegister() {
 <template>
   <AuthLayout
     title="Daftar Akun Staf TU"
-    subtitle="Khusus Staf TU — memerlukan persetujuan Admin."
+    subtitle="Akun aktif setelah disetujui Admin."
   >
     <!-- State Berhasil Terdaftar -->
     <div v-if="registeredEmail" class="sev-success-card" role="status">
@@ -71,11 +71,9 @@ async function handleRegister() {
       </div>
       <h2 class="sev-card-title">Pendaftaran Terkirim</h2>
       <p class="sev-body">
-        Permohonan akun untuk <strong>{{ registeredEmail }}</strong> berhasil dikirim. Menunggu persetujuan Admin sebelum akun dapat digunakan untuk masuk.
+        <strong>{{ registeredEmail }}</strong> menunggu persetujuan Admin.
       </p>
-      <AppButton variant="primary" block to="/login" class="sev-btn-submit">
-        Kembali ke Halaman Masuk
-      </AppButton>
+      <AppButton variant="primary" block to="/login" class="sev-btn-submit">Masuk</AppButton>
     </div>
 
     <!-- Form Pendaftaran -->
@@ -87,7 +85,6 @@ async function handleRegister() {
       <TextInput
         v-model="form.name"
         label="Nama lengkap"
-        placeholder="Nama sesuai identitas"
         autocomplete="name"
         required
         :error="fieldErrors.name || ''"
@@ -100,8 +97,6 @@ async function handleRegister() {
         placeholder="nama@gmail.com"
         autocomplete="email"
         pattern="[A-Za-z0-9._%+-]+@[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm]"
-        title="Gunakan alamat email yang berakhiran @gmail.com."
-        hint="Gunakan alamat Gmail aktif."
         required
         :error="fieldErrors.email || ''"
       />
@@ -120,7 +115,6 @@ async function handleRegister() {
           v-model="form.password_confirmation"
           label="Konfirmasi kata sandi"
           type="password"
-          placeholder="Ulangi kata sandi"
           autocomplete="new-password"
           required
         />
@@ -130,7 +124,6 @@ async function handleRegister() {
         <TextInput
           v-model="form.nip"
           label="NIP (opsional)"
-          placeholder="Nomor Induk Pegawai"
           :error="fieldErrors.nip || ''"
         />
         <TextInput
@@ -146,7 +139,6 @@ async function handleRegister() {
       <TextInput
         v-model="form.position"
         label="Jabatan (opsional)"
-        placeholder="mis. Staf Tata Usaha"
         :error="fieldErrors.position || ''"
       />
 
@@ -155,8 +147,8 @@ async function handleRegister() {
       </AppButton>
 
       <p class="sev-form__foot">
-        Sudah memiliki akun?
-        <router-link to="/login" class="sev-link">Masuk ke SEVARS</router-link>
+        Sudah punya akun?
+        <router-link to="/login" class="sev-link">Masuk</router-link>
       </p>
     </form>
   </AuthLayout>

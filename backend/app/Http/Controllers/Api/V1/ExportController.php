@@ -22,6 +22,7 @@ class ExportController extends Controller
     ];
 
     private const LETTER_NATURE_CODES = [
+        'normal' => 'B',
         'very_urgent' => 'SS',
         'urgent' => 'S',
         'confidential' => 'R',

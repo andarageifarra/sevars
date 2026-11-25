@@ -394,6 +394,11 @@ class ReportTest extends TestCase
             'created_by' => $this->staf->id,
             'letter_nature' => 'confidential',
         ]);
+        IncomingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'letter_nature' => 'normal',
+            'subject' => 'Surat biasa',
+        ]);
 
         Sanctum::actingAs($this->staf);
         $response = $this->get('/api/v1/exports/incoming-letters?letter_nature=very_urgent')->assertOk();
@@ -428,6 +433,17 @@ class ReportTest extends TestCase
         $this->assertSame('IN-2026-QA01', $rows[1][5]);
         $this->assertSame('SS', $rows[1][6]);
         $this->assertSame('Pemberitahuan penting', $rows[1][7]);
+
+        $normalResponse = $this->get('/api/v1/exports/incoming-letters?letter_nature=normal')->assertOk();
+        $tmp = tempnam(sys_get_temp_dir(), 'sevars');
+        file_put_contents($tmp, $normalResponse->streamedContent());
+        try {
+            $normalRows = IOFactory::load($tmp)->getActiveSheet()->toArray();
+        } finally {
+            unlink($tmp);
+        }
+        $this->assertSame('B', $normalRows[1][6]);
+        $this->assertSame('Surat biasa', $normalRows[1][7]);
     }
 
     public function test_export_outgoing_scoped_for_kepala(): void

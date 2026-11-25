@@ -330,6 +330,15 @@ function escapePrintText(value) {
   })[character])
 }
 
+function formatLongDateId(value) {
+  if (!value) return '—'
+  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`)
+
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 function printDisposition(batch) {
   const printWindow = window.open('', '_blank')
   if (!printWindow) {
@@ -341,6 +350,7 @@ function printDisposition(batch) {
     return `<span class="choice"><i>${checked ? '&#10003;' : ''}</i>${escapePrintText(option.label)}</span>`
   }).join('')
   const natureOptions = [
+    { value: 'normal', label: 'Biasa' },
     { value: 'very_urgent', label: 'Sangat segera (SS)' },
     { value: 'urgent', label: 'Segera (S)' },
     { value: 'confidential', label: 'Rahasia (R)' },
@@ -348,29 +358,59 @@ function printDisposition(batch) {
   const unitChoices = checkedOptions(targetUnitOptions, batch.target_units)
   const instructionChoices = checkedOptions(instructionOptions, batch.instructions)
   const natureChoices = checkedOptions(natureOptions, [letter.value.letter_nature])
-  const principalName = escapePrintText(batch.from?.name)
-  const principalNip = escapePrintText(batch.from?.nip)
+  const principalName = escapePrintText(batch.from?.name || 'Kepala Sekolah')
+  const principalNip = batch.from?.nip ? `NIP. ${escapePrintText(batch.from.nip)}` : ''
   const content = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Lembar Disposisi ${escapePrintText(letter.value.registration_number)}</title>
     <style>
-      @page{size:A5 portrait;margin:6.35mm 5.08mm}*{box-sizing:border-box}body{font:10pt "Bookman Old Style",serif;color:#111;margin:0}
-      h1{text-align:center;font-size:15pt;margin:0 0 18pt;text-transform:uppercase}
-      table{border-collapse:collapse;width:100%;margin-bottom:14pt}th,td{border:1px solid #222;padding:7pt;vertical-align:top}
-      th{width:26%;text-align:left;font-weight:600}.choices{display:grid;grid-template-columns:1fr 1fr;gap:8pt 14pt}
-      .choice{display:flex;align-items:flex-start;gap:6pt}.choice i{display:inline-flex;width:12pt;height:12pt;border:1px solid #222;align-items:center;justify-content:center;font-style:normal;font-size:10pt;flex:none}
-      .note{min-height:64pt;white-space:pre-wrap}.signature{width:45%;margin:24pt 0 0 auto;text-align:center;min-height:110pt}
-      .signature strong{display:block;margin-top:36pt;text-decoration:underline}.date{text-align:right}
-    </style></head><body><h1>Lembar Disposisi</h1>
+      @page{size:A5 portrait;margin:6.35mm 5.08mm}
+      *{box-sizing:border-box}
+      body{font:9pt "Bookman Old Style",serif;color:#111;margin:0}
+      .topline{height:5mm;text-align:right;font-size:8pt}
+      h1{text-align:center;font-size:13pt;margin:0 0 5mm;text-transform:uppercase}
+      table{border-collapse:collapse;width:100%;table-layout:fixed;margin-bottom:3mm}
+      th,td{border:1px solid #222;padding:3px 4px;vertical-align:top}
+      th{width:17%;text-align:left;font-weight:600}
+      td{overflow-wrap:anywhere}
+      .date-col{width:22%}
+      .nature-head{width:13%}
+      .nature-options{display:grid;grid-template-columns:1fr 1fr;gap:3px 5px}
+      .choices{display:grid;grid-template-columns:1fr;gap:4px}
+      .choice{display:flex;align-items:flex-start;gap:4px;line-height:1.2}
+      .choice i{display:inline-flex;width:10px;height:10px;border:1px solid #222;align-items:center;justify-content:center;font:9px Arial,sans-serif;flex:none}
+      .choice-section{display:grid;grid-template-columns:1fr 1fr;border:1px solid #222;margin-bottom:3mm}
+      .choice-group{padding:4px 6px}
+      .choice-group+ .choice-group{border-left:1px solid #222}
+      h2{font-size:9pt;margin:0 0 4px}
+      .note{height:25mm;border:1px solid #222;padding:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+      .note strong{display:block}
+      .signature{width:48%;margin:4mm 0 0 auto;text-align:center;min-height:29mm}
+      .signature .role{margin:0}
+      .signature .sign-gap{height:15mm}
+      .signature strong{display:block;text-decoration:underline}
+      .signature .nip{margin:1px 0 0;font-size:8pt}
+      @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+    </style></head><body>
+    <div class="topline">No. Urut: ${escapePrintText(letter.value.agenda_sequence ?? '—')}</div>
+    <h1>Lembar Disposisi</h1>
     <table><tbody>
-      <tr><th>Surat dari</th><td>${escapePrintText(letter.value.sender)}</td><th>Diterima Tgl.</th><td>${escapePrintText(formatDateId(letter.value.received_date))}</td></tr>
-      <tr><th>No. Agenda</th><td>${escapePrintText(letter.value.registration_number)}</td><th>No. Surat</th><td>${escapePrintText(letter.value.letter_number)}</td></tr>
-      <tr><th>Tgl. Surat</th><td>${escapePrintText(formatDateId(letter.value.letter_date))}</td><th>Sifat</th><td><div class="choices">${natureChoices}</div></td></tr>
+      <tr><th>Surat dari</th><td>${escapePrintText(letter.value.sender)}</td><th class="date-col">Diterima Tgl.</th><td>${escapePrintText(formatLongDateId(letter.value.received_date))}</td></tr>
+      <tr><th>No. Agenda</th><td colspan="3">${escapePrintText(letter.value.registration_number)}</td></tr>
+      <tr><th>No. Surat</th><td>${escapePrintText(letter.value.letter_number)}</td><th class="nature-head" rowspan="2">Sifat</th><td rowspan="2"><div class="nature-options">${natureChoices}</div></td></tr>
+      <tr><th>Tgl. Surat</th><td>${escapePrintText(formatLongDateId(letter.value.letter_date))}</td></tr>
       <tr><th>Perihal</th><td colspan="3">${escapePrintText(letter.value.subject)}</td></tr>
-      <tr><th>Diteruskan kepada</th><td colspan="3"><div class="choices">${unitChoices}</div></td></tr>
-      <tr><th>Instruksi</th><td colspan="3"><div class="choices">${instructionChoices}</div></td></tr>
-      <tr><th>Catatan</th><td colspan="3" class="note">${escapePrintText(batch.instruction_note)}</td></tr>
     </tbody></table>
-    <p class="date">${escapePrintText(formatDateId(batch.created_at))}</p>
-    <div class="signature">Kepala Sekolah<strong>${principalName}</strong>NIP ${principalNip}</div>
+    <div class="choice-section">
+      <section class="choice-group"><h2>Diteruskan kepada :</h2><div class="choices">${unitChoices}</div></section>
+      <section class="choice-group"><h2>Dengan hormat harap :</h2><div class="choices">${instructionChoices}</div></section>
+    </div>
+    <div class="note"><strong>Catatan :</strong>${escapePrintText(batch.instruction_note || '')}</div>
+    <div class="signature">
+      <p class="role">Bandung, ${escapePrintText(formatLongDateId(batch.created_at))}</p>
+      <p class="role">Kepala Sekolah</p>
+      <div class="sign-gap"></div>
+      <strong>${principalName}</strong>
+      <p class="nip">${principalNip}</p>
+    </div>
     </body></html>`
   printWindow.document.open()
   printWindow.document.write(content)
@@ -658,7 +698,7 @@ watch(
               <div class="ws-dispo-sheet__head">
                 <div>
                   <h3>Lembar Disposisi</h3>
-                  <p class="sev-caption">No. agenda {{ letter.registration_number }} · {{ formatDateId(batch.created_at) }}</p>
+                  <p class="sev-caption">No. urut {{ letter.agenda_sequence ?? '—' }} · No. agenda {{ letter.registration_number }}</p>
                 </div>
                 <AppButton variant="secondary" size="sm" @click="printDisposition(batch)">
                   Cetak lembar
@@ -666,29 +706,38 @@ watch(
               </div>
               <div class="ws-dispo-sheet__facts">
                 <span><strong>Surat dari</strong>{{ letter.sender }}</span>
+                <span><strong>Diterima Tgl.</strong>{{ formatLongDateId(letter.received_date) }}</span>
+                <span><strong>No. agenda</strong>{{ letter.registration_number }}</span>
                 <span><strong>No. surat</strong>{{ letter.letter_number }}</span>
-                <span><strong>Tanggal surat</strong>{{ formatDateId(letter.letter_date) }}</span>
-                <span><strong>Diterima</strong>{{ formatDateId(letter.received_date) }}</span>
+                <span><strong>Tgl. surat</strong>{{ formatLongDateId(letter.letter_date) }}</span>
                 <span><strong>Sifat</strong>{{ LETTER_NATURE[letter.letter_nature] ?? '—' }}</span>
                 <span><strong>Perihal</strong>{{ letter.subject }}</span>
               </div>
               <div class="ws-dispo-sheet__choices">
                 <div>
-                  <strong>Diteruskan kepada</strong>
+                  <strong>Diteruskan kepada :</strong>
                   <span v-for="unit in targetUnitOptions" :key="unit.value" :class="{ 'is-checked': batch.target_units.includes(unit.value) }">
                     {{ unit.label }}
                   </span>
                 </div>
                 <div>
-                  <strong>Instruksi</strong>
+                  <strong>Dengan hormat harap :</strong>
                   <span v-for="instruction in instructionOptions" :key="instruction.value" :class="{ 'is-checked': batch.instructions.includes(instruction.value) }">
                     {{ instruction.label }}
                   </span>
                 </div>
               </div>
-              <p v-if="batch.instruction_note" class="ws-dispo-sheet__note">
-                <strong>Catatan:</strong> {{ batch.instruction_note }}
-              </p>
+              <div class="ws-dispo-sheet__note">
+                <strong>Catatan :</strong>
+                <p>{{ batch.instruction_note }}</p>
+              </div>
+              <div class="ws-dispo-sheet__signature">
+                <p>Bandung, {{ formatLongDateId(batch.created_at) }}</p>
+                <p>Kepala Sekolah</p>
+                <span aria-hidden="true"></span>
+                <strong>{{ batch.from?.name ?? 'Kepala Sekolah' }}</strong>
+                <small v-if="batch.from?.nip">NIP. {{ batch.from.nip }}</small>
+              </div>
             </section>
 
             <ol v-if="letter.dispositions?.length" class="ws-timeline">
@@ -750,7 +799,7 @@ watch(
             <EmptyState
               v-else
               title="Belum ada disposisi"
-              description="Disposisi yang dibuat tercatat di sini."
+              description="Belum ada disposisi untuk surat ini."
             />
         </section>
       </div>
@@ -776,15 +825,15 @@ watch(
         >
           <AppSelect
             v-model="createModal.recipients_by_unit[unit.value]"
-            :label="`Penerima — ${unit.label}`"
+            :label="`Penerima: ${unit.label}`"
             placeholder="Pilih penerima…"
             required
-            :options="recipients.map((r) => ({ value: r.id, label: `${r.name} — ${r.role_name ?? r.role ?? ''}` }))"
+            :options="recipients.map((r) => ({ value: r.id, label: `${r.name}, ${r.role_name ?? r.role ?? ''}` }))"
             :error="fieldError(createModal.errors, `assignments.${createModal.target_units.indexOf(unit.value)}.to_user_id`)"
           />
         </div>
         <fieldset class="ws-dispo-checklist">
-          <legend>Instruksi / catatan disposisi <span aria-hidden="true">*</span></legend>
+          <legend>Instruksi atau catatan disposisi <span aria-hidden="true">*</span></legend>
           <label v-for="instruction in instructionOptions" :key="instruction.value" class="ws-dispo-checklist__item">
             <input v-model="createModal.instructions" type="checkbox" :value="instruction.value">
             <span>{{ instruction.label }}</span>
@@ -829,7 +878,7 @@ watch(
         />
         <AppTextarea
           v-model="respondModal.note"
-          label="Tanggapan / catatan tindak lanjut"
+          label="Tanggapan atau catatan tindak lanjut"
           placeholder="Wajib diisi saat menyelesaikan disposisi…"
           :rows="4"
           :error="fieldError(respondModal.errors, 'note')"
@@ -845,7 +894,7 @@ watch(
     <BaseModal :open="editModal.open" title="Ubah Instruksi" @close="editModal.open = false">
       <form class="sev-modal-form" @submit.prevent="handleEdit">
         <fieldset class="ws-dispo-checklist">
-          <legend>Instruksi / catatan disposisi <span aria-hidden="true">*</span></legend>
+          <legend>Instruksi atau catatan disposisi <span aria-hidden="true">*</span></legend>
           <label v-for="instruction in instructionOptions" :key="instruction.value" class="ws-dispo-checklist__item">
             <input v-model="editModal.instructions" type="checkbox" :value="instruction.value">
             <span>{{ instruction.label }}</span>
@@ -1024,7 +1073,13 @@ watch(
 .ws-dispo-sheet__choices span::before { content: '□'; margin-right: 0.35rem; color: var(--text-muted); }
 .ws-dispo-sheet__choices span.is-checked { color: var(--text-primary); font-weight: var(--font-semibold); }
 .ws-dispo-sheet__choices span.is-checked::before { content: '☑'; color: var(--primary); }
-.ws-dispo-sheet__note { margin: var(--space-sm) 0 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-dispo-sheet__note { min-height: 4rem; margin: var(--space-sm) 0 0; padding: 0.35rem; border: 1px solid var(--border); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-dispo-sheet__note p { margin: 0.25rem 0 0; }
+.ws-dispo-sheet__signature { width: min(16rem, 48%); margin: var(--space-sm) 0 0 auto; text-align: center; font-size: var(--text-sm); }
+.ws-dispo-sheet__signature p { margin: 0; }
+.ws-dispo-sheet__signature span { display: block; height: 3rem; }
+.ws-dispo-sheet__signature strong { display: block; text-decoration: underline; }
+.ws-dispo-sheet__signature small { display: block; font-size: var(--text-xs); }
 .ws-dispo-checklist { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); }
 .ws-dispo-checklist legend { padding: 0 0.25rem; font-size: var(--text-sm); font-weight: var(--font-semibold); }
 .ws-dispo-checklist__item { display: flex; align-items: flex-start; gap: 0.5rem; font-size: var(--text-sm); }

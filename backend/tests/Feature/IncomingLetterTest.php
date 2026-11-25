@@ -90,6 +90,17 @@ class IncomingLetterTest extends TestCase
         $response->assertJsonMissingPath('data.file_path');
     }
 
+    public function test_staf_can_record_a_letter_with_normal_nature(): void
+    {
+        Sanctum::actingAs($this->staf);
+
+        $this->postJson('/api/v1/incoming-letters', $this->payload([
+            'registration_number' => 'REG-BIASA',
+            'letter_nature' => 'normal',
+        ]))->assertCreated()
+            ->assertJsonPath('data.letter_nature', 'normal');
+    }
+
     public function test_kepala_tu_verifies_letter_and_notifies_principal(): void
     {
         $letter = IncomingLetter::factory()->create(['created_by' => $this->staf->id]);

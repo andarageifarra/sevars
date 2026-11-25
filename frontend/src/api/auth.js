@@ -10,14 +10,6 @@ export function register(payload) {
   })
 }
 
-export function requestPasswordReset(email) {
-  return client.post('/password/forgot', { email })
-}
-
-export function resetPassword(payload) {
-  return client.post('/password/reset', payload)
-}
-
 export function fetchMe() {
   return client.get('/me')
 }

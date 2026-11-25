@@ -14,9 +14,10 @@ export const LETTER_PRIORITY = {
 }
 
 export const LETTER_NATURE = {
-  very_urgent: 'SS — Sangat segera',
-  urgent: 'S — Segera',
-  confidential: 'R — Rahasia',
+  normal: 'Biasa',
+  very_urgent: 'Sangat segera (SS)',
+  urgent: 'Segera (S)',
+  confidential: 'Rahasia (R)',
 }
 
 export const DISPOSITION_STATUS = {

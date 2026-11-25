@@ -12,7 +12,10 @@ use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class OutgoingLetterDocumentService
 {
-    public function __construct(private readonly OutgoingLetterAttachmentService $attachments) {}
+    public function __construct(
+        private readonly OutgoingLetterAttachmentService $attachments,
+        private readonly OutgoingLetterMasterTemplateService $masterTemplates,
+    ) {}
 
     public function ensureStored(OutgoingLetter $letter): string
     {
@@ -23,7 +26,11 @@ class OutgoingLetterDocumentService
             return $path;
         }
 
-        $letter->loadMissing(['qrVerification', 'signer']);
+        $letter->loadMissing(['qrVerification', 'signer', 'template']);
+        $isSppd = $letter->template_key === 'surat-perjalanan-dinas';
+        if ($isSppd && $letter->signer === null) {
+            throw new RuntimeException('Data pejabat penandatangan SPPD tidak ditemukan.');
+        }
         $qr = $letter->qrVerification;
 
         if ($qr === null || ! $qr->is_active || $letter->letter_number === null) {
@@ -36,6 +43,11 @@ class OutgoingLetterDocumentService
         }
 
         $verificationUrl = rtrim(config('app.frontend_url'), '/').'/verifikasi/'.$qr->code;
+        $templateMetadata = $letter->template?->metadata ?? [];
+        $masterHeaderHtml = $this->masterTemplates->headerHtmlForTemplate(
+            $templateMetadata['official_template_key'] ?? $letter->template_key,
+            $templateMetadata['word_template_path'] ?? null
+        );
         $qrSvg = (string) QrCode::format('svg')->size(220)->margin(1)->generate($verificationUrl);
         $signatureDataUri = $letter->signer?->signatureImageDataUri();
         if ($signatureDataUri === null && $letter->signer?->signature_image_path) {
@@ -59,7 +71,10 @@ class OutgoingLetterDocumentService
             'signatureDataUri' => $signatureDataUri,
             'verificationUrl' => $verificationUrl,
             'verificationCode' => $qr->code,
-        ])->setPaper([0, 0, 609.4488, 935.4331]);
+            'masterHeaderHtml' => $masterHeaderHtml,
+        ])->setPaper($isSppd
+            ? [0, 0, 935.4331, 609.4488]
+            : [0, 0, 609.4488, 935.4331]);
         $pdf->render();
         $pdf->getDomPDF()->getCanvas()->page_script(
             static function ($pageNumber, $pageCount, $canvas, $fontMetrics): void {
@@ -93,6 +108,6 @@ class OutgoingLetterDocumentService
 
     private function path(OutgoingLetter $letter): string
     {
-        return "outgoing-letters/final/v4/{$letter->id}.pdf";
+        return "outgoing-letters/final/v5/{$letter->id}.pdf";
     }
 }

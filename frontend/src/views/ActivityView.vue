@@ -22,8 +22,8 @@ const isFiltering = computed(() => search.value.trim() !== '' || action.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada aktivitas yang sesuai' : 'Belum ada aktivitas'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil — ubah filter.'
-    : 'Tindakan pengguna tercatat di sini sebagai jejak audit.'
+    ? 'Tidak ada hasil. Ubah filter.'
+    : 'Belum ada aktivitas yang tercatat.'
 ))
 
 function formatDateTime(iso) {
@@ -73,6 +73,7 @@ onMounted(() => {
   <div class="sev-page">
     <PageHeader
       title="Aktivitas"
+      hide-title
     />
 
     <div class="sev-toolbar" role="search">

@@ -196,8 +196,8 @@ class DispositionController extends Controller
 
         if (! Disposition::canTransition($disposition->status, $target)) {
             return response()->json([
-                'message' => 'Transisi status tidak valid.',
-                'errors' => ['status' => ['Status hanya dapat bergerak maju dan tidak dapat diubah setelah selesai.']],
+                'message' => 'Urutan penyelesaian disposisi tidak sesuai.',
+                'errors' => ['status' => ['Disposisi diproses dari Menunggu ke Sedang diproses, lalu Selesai. Disposisi yang selesai tidak dapat dibuka kembali.']],
             ], 422);
         }
 
@@ -241,8 +241,31 @@ class DispositionController extends Controller
     public function destroy(Disposition $disposition): JsonResponse
     {
         Gate::authorize('delete', $disposition);
-        ActivityLogger::log('dispositions.delete', $disposition, 'Disposisi ditarik.');
-        $disposition->delete();
+        $incomingLetterId = $disposition->incoming_letter_id;
+
+        DB::transaction(function () use ($disposition, $incomingLetterId): void {
+            $incomingLetter = IncomingLetter::query()
+                ->lockForUpdate()
+                ->findOrFail($incomingLetterId);
+
+            ActivityLogger::log('dispositions.delete', $disposition, 'Disposisi ditarik.');
+            $disposition->delete();
+
+            $hasOpenDispositions = $incomingLetter->dispositions()
+                ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+                ->exists();
+            if (! $hasOpenDispositions) {
+                $hasCompletedDispositions = $incomingLetter->dispositions()
+                    ->where('status', Disposition::STATUS_COMPLETED)
+                    ->exists();
+
+                if ($hasCompletedDispositions) {
+                    $incomingLetter->forceFill(['status' => IncomingLetter::STATUS_COMPLETED])->save();
+                } elseif ($incomingLetter->status === IncomingLetter::STATUS_DISPOSED) {
+                    $incomingLetter->forceFill(['status' => IncomingLetter::STATUS_VERIFIED])->save();
+                }
+            }
+        });
 
         return response()->json([
             'message' => 'Disposisi ditarik.',

@@ -1,21 +1,30 @@
 <script setup>
-import { Bell, LogOut, Settings, UserRound } from 'lucide-vue-next'
-import { computed, onMounted, ref } from 'vue'
+import { Bell, LogOut, UserRound } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getDisposition } from '@/api/letters'
+import { toApiError } from '@/api/client'
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from '@/api/notifications'
 import AppDropdown from '@/components/AppDropdown.vue'
 import BrandMark from '@/components/BrandMark.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useToastStore } from '@/stores/toast'
 import { NAV_SECTIONS, roleLabel, userInitials } from './nav'
 
 const auth = useAuthStore()
+const toast = useToastStore()
 const route = useRoute()
 const router = useRouter()
+const navElement = ref(null)
 const userMenu = ref(null)
 const notificationsOpen = ref(false)
 const notifications = ref([])
 const unreadCount = ref(0)
+const notificationsLoading = ref(false)
+const notificationsError = ref('')
+const markingAllRead = ref(false)
+let notificationsRequest = null
+let notificationRefreshTimer
 
 /* Single context line — the page H1 lives in PageHeader and is never repeated here. */
 const navItems = computed(() => NAV_SECTIONS.flatMap((section) => section.items).filter((item) => auth.hasRole(...item.roles)))
@@ -23,15 +32,43 @@ const role = computed(() => roleLabel(auth.roleSlug))
 const initials = computed(() => userInitials(auth.user?.name))
 const userMenuLabel = computed(() => `Menu pengguna ${auth.user?.name ?? ''}`.trim())
 const isNavActive = (path) => route.path === path || route.path.startsWith(`${path}/`)
+
+function revealActiveNavItem() {
+  const nav = navElement.value
+  const activeLink = nav?.querySelector('.is-active')
+  if (!nav || !activeLink || nav.scrollWidth <= nav.clientWidth) return
+  const left = activeLink.offsetLeft - nav.offsetLeft - (nav.clientWidth - activeLink.offsetWidth) / 2
+  nav.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+}
+
+watch(() => route.path, () => nextTick(revealActiveNavItem), { immediate: true })
+
 async function loadNotifications() {
+  if (notificationsRequest) return notificationsRequest
+
+  notificationsLoading.value = true
+  notificationsError.value = ''
+  notificationsRequest = listNotifications({ per_page: 8 })
+
   try {
-    const { data } = await listNotifications({ per_page: 8 })
-    notifications.value = data.data ?? []
+    const { data } = await notificationsRequest
+    notifications.value = Array.isArray(data.data) ? data.data : []
     unreadCount.value = data.meta?.unread ?? 0
-  } catch {
-    notifications.value = []
-    unreadCount.value = 0
+  } catch (error) {
+    notificationsError.value = toApiError(error).message
+  } finally {
+    notificationsRequest = null
+    notificationsLoading.value = false
   }
+}
+
+function toggleNotifications() {
+  notificationsOpen.value = !notificationsOpen.value
+  if (notificationsOpen.value) void loadNotifications()
+}
+
+function refreshNotificationsWhenVisible() {
+  if (document.visibilityState === 'visible') void loadNotifications()
 }
 
 async function notificationTarget(notification) {
@@ -51,19 +88,32 @@ async function notificationTarget(notification) {
 
 async function openNotification(notification) {
   if (!notification.read_at) {
-    await markNotificationRead(notification.id)
-    notification.read_at = new Date().toISOString()
-    unreadCount.value = Math.max(0, unreadCount.value - 1)
+    try {
+      await markNotificationRead(notification.id)
+      notification.read_at = new Date().toISOString()
+      unreadCount.value = Math.max(0, unreadCount.value - 1)
+    } catch (error) {
+      toast.error(toApiError(error).message)
+      void loadNotifications()
+    }
   }
   notificationsOpen.value = false
   router.push(await notificationTarget(notification))
 }
 
 async function readAllNotifications() {
-  if (!unreadCount.value) return
-  await markAllNotificationsRead()
-  notifications.value = notifications.value.map((notification) => ({ ...notification, read_at: notification.read_at ?? new Date().toISOString() }))
-  unreadCount.value = 0
+  if (!unreadCount.value || markingAllRead.value) return
+  markingAllRead.value = true
+  try {
+    await markAllNotificationsRead()
+    notifications.value = notifications.value.map((notification) => ({ ...notification, read_at: notification.read_at ?? new Date().toISOString() }))
+    unreadCount.value = 0
+  } catch (error) {
+    toast.error(toApiError(error).message)
+    void loadNotifications()
+  } finally {
+    markingAllRead.value = false
+  }
 }
 
 async function handleLogout() {
@@ -72,14 +122,23 @@ async function handleLogout() {
   router.push('/login')
 }
 
-onMounted(loadNotifications)
+onMounted(() => {
+  void loadNotifications()
+  notificationRefreshTimer = window.setInterval(refreshNotificationsWhenVisible, 60_000)
+  document.addEventListener('visibilitychange', refreshNotificationsWhenVisible)
+})
+
+onUnmounted(() => {
+  window.clearInterval(notificationRefreshTimer)
+  document.removeEventListener('visibilitychange', refreshNotificationsWhenVisible)
+})
 </script>
 
 <template>
   <header class="sev-topbar">
     <BrandMark class="sev-topbar__brand" variant="sevars" size="sm" to="/app/dashboard" />
 
-    <nav class="sev-topbar__nav" aria-label="Navigasi utama">
+    <nav ref="navElement" class="sev-topbar__nav" aria-label="Navigasi utama">
       <router-link
         v-for="item in navItems"
         :key="item.to"
@@ -94,17 +153,22 @@ onMounted(loadNotifications)
 
     <div class="sev-topbar__right">
       <div class="sev-notifications">
-        <button type="button" class="sev-notification-btn" aria-label="Notifikasi" :aria-expanded="notificationsOpen.toString()" @click="notificationsOpen = !notificationsOpen">
+        <button type="button" class="sev-notification-btn" aria-label="Notifikasi" :aria-expanded="notificationsOpen.toString()" @click="toggleNotifications">
           <Bell aria-hidden="true" />
           <span v-if="unreadCount" class="sev-notification-btn__badge">{{ unreadCount }}</span>
         </button>
         <div v-if="notificationsOpen" class="sev-notifications__panel">
-          <div class="sev-notifications__head"><strong>Notifikasi</strong><button type="button" :disabled="!unreadCount" @click="readAllNotifications">Tandai dibaca</button></div>
+          <div class="sev-notifications__head"><strong>Notifikasi</strong><button type="button" :disabled="!unreadCount || markingAllRead" @click="readAllNotifications">Tandai dibaca</button></div>
           <button v-for="notification in notifications" :key="notification.id" type="button" class="sev-notification" :class="{ 'is-read': notification.read_at }" @click="openNotification(notification)">
             <span class="sev-notification__dot" aria-hidden="true" />
             <span><strong>{{ notification.title }}</strong><small>{{ notification.message }}</small></span>
           </button>
-          <p v-if="!notifications.length" class="sev-notifications__empty">Tidak ada notifikasi.</p>
+          <div v-if="notificationsError" class="sev-notifications__empty" role="alert">
+            {{ notificationsError }}
+            <button type="button" @click="loadNotifications">Coba lagi</button>
+          </div>
+          <p v-else-if="notificationsLoading && !notifications.length" class="sev-notifications__empty" role="status">Memuat notifikasi…</p>
+          <p v-else-if="!notifications.length" class="sev-notifications__empty">Tidak ada notifikasi.</p>
         </div>
       </div>
       <AppDropdown ref="userMenu" align="right" :label="userMenuLabel">
@@ -131,9 +195,6 @@ onMounted(loadNotifications)
           </div>
           <button type="button" @click="close(); router.push('/app/profil')">
             <UserRound aria-hidden="true" /> Profil saya
-          </button>
-          <button v-if="auth.hasRole('admin')" type="button" @click="close(); router.push('/app/pengaturan')">
-            <Settings aria-hidden="true" /> Pengaturan
           </button>
           <button type="button" @click="handleLogout">
             <LogOut aria-hidden="true" /> Keluar

@@ -39,8 +39,8 @@ const isFiltering = computed(() => search.value.trim() !== '' || status.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat yang sesuai' : 'Belum ada surat keluar'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil — ubah filter.'
-    : 'Draf yang dibuat Staf TU akan terdaftar di sini.'
+    ? 'Tidak ada hasil. Ubah filter.'
+    : 'Belum ada surat keluar yang dibuat.'
 ))
 
 async function fetchLetters(page = 1) {
@@ -84,7 +84,7 @@ onMounted(() => fetchLetters(1))
 
 <template>
   <div class="sev-page sev-outbox">
-    <PageHeader title="Surat Keluar">
+    <PageHeader title="Surat Keluar" hide-title>
       <template v-if="canCreate" #actions>
         <AppButton class="sev-mobile-create" variant="primary" to="/app/surat-keluar/baru">
           <Plus aria-hidden="true" /> Buat Surat Keluar

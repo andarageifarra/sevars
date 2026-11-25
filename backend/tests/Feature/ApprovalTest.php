@@ -94,7 +94,7 @@ class ApprovalTest extends TestCase
             'classification_code_id' => $letter->classification_code_id,
             'archived_by' => $this->staf->id,
         ]);
-        Storage::disk('local')->assertExists("outgoing-letters/final/v4/{$letter->id}.pdf");
+        Storage::disk('local')->assertExists("outgoing-letters/final/v5/{$letter->id}.pdf");
         $this->assertDatabaseHas('outgoing_letter_approvals', [
             'outgoing_letter_id' => $letter->id,
             'approver_id' => $this->kepala->id,
@@ -270,7 +270,7 @@ class ApprovalTest extends TestCase
         $previewBytes = $preview->streamedContent();
         $this->assertSame($previewBytes, $download->streamedContent());
         $this->assertStringStartsWith('%PDF-', $previewBytes);
-        Storage::disk('local')->assertExists("outgoing-letters/final/v4/{$letter->id}.pdf");
+        Storage::disk('local')->assertExists("outgoing-letters/final/v5/{$letter->id}.pdf");
 
         $this->getJson("/api/v1/outgoing-letters/{$letter->id}/qr")
             ->assertOk()

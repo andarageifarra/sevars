@@ -193,9 +193,9 @@ watch(
 
         <section class="ws-group" aria-label="Penyimpanan dan retensi">
           <div class="ws-meta__row">
-            <p class="sev-meta-label">Kategori / klasifikasi</p>
+            <p class="sev-meta-label">Kategori dan klasifikasi</p>
             <p class="sev-meta-value">
-              {{ archive.classification ? `${archive.classification.code} — ${archive.classification.title}` : archive.category?.name ?? '—' }}
+              {{ archive.classification ? `${archive.classification.code}: ${archive.classification.title}` : archive.category?.name ?? '—' }}
             </p>
             <p v-if="archive.classification && archive.category" class="sev-caption">
               Kategori lama: {{ archive.category.name }}
@@ -207,7 +207,7 @@ watch(
           </div>
           <div v-if="archive.schedule.active_years !== null" class="ws-meta__row">
             <p class="sev-meta-label">Masa Simpan</p>
-            <p class="sev-meta-value">{{ archive.schedule.active_years }} th aktif / {{ archive.schedule.inactive_years }} th inaktif</p>
+            <p class="sev-meta-value">{{ archive.schedule.active_years }} tahun aktif dan {{ archive.schedule.inactive_years }} tahun inaktif</p>
           </div>
           <div class="ws-meta__row">
             <p class="sev-meta-label">Diarsipkan</p>

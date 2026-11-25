@@ -25,18 +25,6 @@ const router = createRouter({
       component: () => import('@/views/RegisterView.vue'),
     },
     {
-      path: '/forgot-password',
-      name: 'forgot-password',
-      meta: { guestOnly: true, title: 'Lupa Password' },
-      component: () => import('@/views/ForgotPasswordView.vue'),
-    },
-    {
-      path: '/reset-password',
-      name: 'reset-password',
-      meta: { guestOnly: true, title: 'Atur Ulang Password' },
-      component: () => import('@/views/ResetPasswordView.vue'),
-    },
-    {
       path: '/verifikasi/:code',
       name: 'verifikasi',
       meta: { title: 'Verifikasi Dokumen' },
@@ -135,7 +123,7 @@ const router = createRouter({
         {
           path: 'pengaturan',
           name: 'pengaturan',
-          meta: { title: 'Pengaturan', subtitle: 'Konfigurasi sistem dan akun', roles: ['admin'] },
+          meta: { title: 'Backup', subtitle: 'Kelola salinan basis data', roles: ['admin'] },
           component: () => import('@/views/SettingsView.vue'),
         },
         {
@@ -155,12 +143,6 @@ const router = createRouter({
           name: 'profil',
           meta: { title: 'Profil', subtitle: 'Akun dan pengaturan pribadi', roles: ['admin', 'staf_tu', 'kepala_tu', 'kepala_sekolah'] },
           component: () => import('@/views/ProfileView.vue'),
-        },
-        {
-          path: 'preview',
-          name: 'design-preview',
-          meta: { title: 'Pratinjau Komponen', subtitle: 'Internal — fondasi visual', roles: ['admin'] },
-          component: () => import('@/views/DesignPreview.vue'),
         },
       ],
     },
@@ -187,11 +169,6 @@ router.beforeEach(async (to) => {
   if (!auth.initialized) {
     // Don't freeze navigation if /me hangs; proceed unauthenticated after 5s.
     await Promise.race([auth.init(), new Promise((r) => setTimeout(r, 5000))])
-  }
-
-  // Internal preview never ships to production users.
-  if (to.name === 'design-preview' && import.meta.env.PROD) {
-    return { path: '/app/dashboard' }
   }
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {

@@ -10,6 +10,7 @@ import {
   getFinalOutgoingWordDocument,
   getLetterQr,
   getOutgoingLetter,
+  getOutgoingWordPreview,
   issueOutgoingLetter,
   tteOutgoingLetter,
   rejectOutgoingLetter,
@@ -26,7 +27,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DocumentTrail from '@/components/DocumentTrail.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconButton from '@/components/IconButton.vue'
-import OutgoingLetterSheet from '@/components/OutgoingLetterSheet.vue'
+import OutgoingDocumentEditor from '@/components/OutgoingDocumentEditor.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
 import { OUTGOING_TRAIL_STEPS, outgoingTrailIndex } from '@/components/trails'
@@ -41,6 +42,7 @@ const auth = useAuthStore()
 const toast = useToastStore()
 
 const letter = ref(null)
+const masterHeaderHtml = ref('')
 const loading = ref(true)
 const loadError = ref('')
 
@@ -150,6 +152,7 @@ async function fetchLetter() {
   try {
     const { data } = await getOutgoingLetter(route.params.id)
     letter.value = data.data
+    masterHeaderHtml.value = letter.value?.document_header_html || ''
     if (letter.value?.signature_type !== 'wet' && ['issued', 'archived'].includes(letter.value?.status)) {
       qr.value = { loading: false, data: null, error: '' }
       await fetchQr()
@@ -189,6 +192,29 @@ async function downloadFinalWordDocument() {
     const link = document.createElement('a')
     link.href = url
     link.download = `surat-keluar-${letter.value.letter_number.replace(/[^a-zA-Z0-9.-]+/g, '-')}.docx`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  } catch (error) {
+    toast.error(toApiError(error).message)
+  }
+}
+
+async function downloadWordPreview() {
+  try {
+    const { data } = await getOutgoingWordPreview({
+      template_id: letter.value.template?.id,
+      classification_code_id: letter.value.classification_code_id,
+      subject: letter.value.subject,
+      content: letter.value.content,
+    })
+    const url = URL.createObjectURL(new Blob([data], {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `pratinjau-surat-${letter.value.registration_number}.docx`
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -389,7 +415,7 @@ watch(
 </script>
 
 <template>
-  <div class="sev-page">
+  <div class="sev-page sev-outgoing-detail">
     <div v-if="loading" class="sev-workspace" aria-label="Memuat ruang telaah">
       <div class="sev-loading"><AppSkeleton height="1.5rem" width="60%" /><AppSkeleton height="12rem" /></div>
       <div class="sev-loading"><AppSkeleton height="1rem" /><AppSkeleton height="1rem" width="70%" /></div>
@@ -427,7 +453,7 @@ watch(
               {{ letter.status === 'approved' && letter.signature_type === 'wet'
                 ? 'Menunggu tanda tangan basah'
                 : letter.status === 'signed'
-                  ? 'Ditandatangani — menunggu penerbitan'
+                  ? 'Ditandatangani, menunggu penerbitan'
                 : OUTGOING_STATUS[letter.status]?.label ?? letter.status }}
             </StatusBadge>
             <StatusBadge v-if="letter.signature_type" tone="info">
@@ -458,30 +484,17 @@ watch(
               <Download aria-hidden="true" /> Unduh PDF
             </AppButton>
             <AppButton v-if="isFinal" variant="ghost" size="sm" @click="downloadFinalWordDocument">
-              <Download aria-hidden="true" /> Unduh Word
+              <Download aria-hidden="true" /> Unduh Word (.docx)
+            </AppButton>
+            <AppButton v-else-if="letter.template?.id" variant="ghost" size="sm" @click="downloadWordPreview">
+              <Download aria-hidden="true" /> Unduh Pratinjau Word
             </AppButton>
           </div>
-          <OutgoingLetterSheet
-            :registration-number="letter.registration_number"
-            :letter-number="letter.letter_number"
-            :subject="letter.subject"
-            :content="letter.content"
-            :introductory-text="letter.introductory_text"
-            :closing-text="letter.closing_text"
-            :recipient-name="letter.recipient_name"
-            :recipient-position="letter.recipient_position"
-            :recipient-institution="letter.recipient_institution"
-            :recipient-address="letter.recipient_address"
-            :recipient-alignment="letter.recipient_alignment"
-            :attachment-note="letter.attachment_note"
-            :issued-date="letter.issued_at"
-            :signer="letter.signer?.name"
-            :signer-position="letter.signer?.position || 'Kepala Sekolah'"
-            :signed-at="letter.signed_at"
-            :qr-svg="qr.data?.svg"
-            :qr-code="qr.data?.code"
-            :signed="['signed', 'issued', 'archived'].includes(letter.status)"
-            :issued="isFinal"
+          <OutgoingDocumentEditor
+            :model-value="letter.content"
+            :is-sppd="letter.template_key === 'surat-perjalanan-dinas'"
+            :master-header-html="masterHeaderHtml"
+            :readonly="true"
           />
         </article>
 
@@ -513,7 +526,7 @@ watch(
 
           <section v-if="showProses" class="ws-proses" aria-label="Proses persetujuan dan tanda tangan">
             <div v-if="letter.status === 'rejected'" class="ws-notice ws-notice--danger" role="alert">
-              <strong>Ditolak — perlu revisi.</strong>
+              <strong>Ditolak. Surat perlu diperbaiki.</strong>
               <span v-if="latestRejection"> {{ latestRejection }}</span>
             </div>
 
@@ -528,8 +541,8 @@ watch(
                   v-model="reviewForm.decision"
                   label="Keputusan"
                   :options="[
-                    { value: 'approve', label: 'Setujui — teruskan ke persetujuan' },
-                    { value: 'reject', label: 'Tolak — kembalikan untuk revisi' },
+                    { value: 'approve', label: 'Setujui dan teruskan ke persetujuan' },
+                    { value: 'reject', label: 'Tolak dan kembalikan untuk perbaikan' },
                   ]"
                   :error="reviewError('decision')"
                 />
@@ -561,14 +574,14 @@ watch(
 
             <details v-if="showApprovalBlock" class="ws-acc" :open="openProcess === 'approval'">
               <summary class="ws-acc__head">
-                <h3 class="sev-card-title">Persetujuan &amp; TTE</h3>
+                <h3 class="sev-card-title">Persetujuan dan tanda tangan elektronik</h3>
                 <StatusBadge :tone="STAGE_BADGE[approvalState].tone">{{ STAGE_BADGE[approvalState].label }}</StatusBadge>
               </summary>
-              <p v-if="canTte" class="sev-caption">Setujui surat sekaligus selesaikan TTE dengan konfirmasi kata sandi akun Kepala Sekolah.</p>
+              <p v-if="canTte" class="sev-caption">Setujui dan tandatangani surat dengan konfirmasi kata sandi akun Kepala Sekolah.</p>
               <p v-else-if="approvalState === 'waiting'" class="sev-caption">Menunggu persetujuan dan TTE Kepala Sekolah.</p>
               <div v-if="canTte" class="ws-block__actions">
                 <AppButton variant="primary" @click="openTteModal">
-                  <Check aria-hidden="true" /> Setujui &amp; TTE
+                  <Check aria-hidden="true" /> Setujui dan tandatangani
                 </AppButton>
                 <AppButton variant="danger" @click="rejectModal.open = true">Tolak</AppButton>
               </div>
@@ -628,7 +641,7 @@ watch(
                     TTE oleh {{ letter.signer?.name ?? 'Kepala Sekolah' }} · {{ formatDateId(letter.signed_at) }}
                   </p>
                   <StatusBadge :tone="qr.data.is_active ? 'success' : 'warning'">
-                    {{ qr.data.is_active ? 'Aktif — dapat diverifikasi' : 'Belum aktif' }}
+                    {{ qr.data.is_active ? 'Aktif dan dapat diverifikasi' : 'Belum aktif' }}
                   </StatusBadge>
                   <p v-if="!qr.data.is_active" class="sev-caption">
                     QR belum dapat digunakan untuk verifikasi.
@@ -674,7 +687,7 @@ watch(
       @confirm="handleDelete"
     />
 
-    <BaseModal :open="tteModal.open" title="Setujui & TTE Surat" @close="closeTteModal">
+    <BaseModal :open="tteModal.open" title="Setujui dan tandatangani surat" @close="closeTteModal">
       <form class="sev-modal-form" @submit.prevent="handleTte">
         <AppSelect
           v-model="tteModal.signature_type"
@@ -688,7 +701,7 @@ watch(
           Tanda tangan akun ditampilkan pada surat dan QR verifikasi dibuat setelah password dikonfirmasi.
         </p>
         <p v-else>
-          Persetujuan dicatat terlebih dahulu. Staf TU kemudian mengunggah PDF hasil tanda tangan fisik; surat ini tidak menggunakan QR TTE.
+          Persetujuan dicatat terlebih dahulu. Staf TU kemudian mengunggah PDF hasil tanda tangan fisik. Surat ini tidak menggunakan kode verifikasi elektronik.
         </p>
         <TextInput
           v-model="tteModal.password"
@@ -702,7 +715,7 @@ watch(
       <template #footer>
         <AppButton variant="secondary" @click="closeTteModal">Batal</AppButton>
         <AppButton variant="primary" :loading="tteModal.saving" :disabled="!tteModal.password" @click="handleTte">
-          <Check aria-hidden="true" /> Konfirmasi &amp; TTE
+          <Check aria-hidden="true" /> Konfirmasi dan tandatangani
         </AppButton>
       </template>
     </BaseModal>
@@ -743,9 +756,9 @@ watch(
 .ws-context {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(22rem, 0.9fr);
-  align-items: center;
-  gap: var(--space-lg);
-  padding-bottom: 0.5rem;
+  align-items: start;
+  gap: var(--space-md);
+  padding-bottom: 0.75rem;
   border-bottom: 1px solid var(--border);
   position: relative;
 }
@@ -754,10 +767,10 @@ watch(
 .ws-context__summary {
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: center;
-  gap: var(--space-xs) var(--space-md);
-  padding-left: var(--space-lg);
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-xs) var(--space-sm);
+  padding-left: var(--space-md);
   border-left: 1px solid var(--border);
 }
 .ws-context__summary-item { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
@@ -771,13 +784,15 @@ watch(
 .ws-context__actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; padding-top: 0.25rem; }
 .ws-title {
   margin: 0;
-  font-size: 1.25rem; font-weight: var(--font-bold);
+  font-size: clamp(1.25rem, 1.8vw, 1.5rem); font-weight: var(--font-bold);
   line-height: var(--leading-tight); letter-spacing: var(--tracking-tight);
   overflow-wrap: anywhere;
 }
 .ws-official { font-size: var(--text-base); font-weight: var(--font-semibold); color: var(--primary-active); }
-.ws-badges { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: var(--space-xs); flex-wrap: wrap; }
+.ws-badges { display: flex; grid-column: 1 / -1; justify-content: flex-start; gap: var(--space-xs); flex-wrap: wrap; }
 .ws-trail { margin-top: 0.625rem; }
+.sev-outgoing-detail .ws-trail { margin-top: 0.5rem; }
+.sev-outgoing-detail :deep(.sev-trail--compact) { padding-block: 0.35rem; }
 .ws-wet-signature { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-md) 0; }
 .sev-wet-file { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--text-sm); }
 .ws-file-kicker {
@@ -789,12 +804,12 @@ watch(
 /* ---------- Workspace columns ---------- */
 .ws-cols {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(23rem, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
   margin-top: 0.75rem;
 }
-.ws-paper { min-width: 0; overflow: hidden; }
+.ws-paper { min-width: 0; overflow: visible; }
 .ws-side { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 
 /* ---------- Side: actions, metadata, proses ---------- */
@@ -933,6 +948,9 @@ watch(
   .ws-signer { flex-wrap: wrap; }
   .ws-signer .sev-badge { margin-left: auto; }
   .ws-qr { align-items: flex-start; }
+}
+@media (min-width: 768px) and (max-width: 1024px) {
+  .ws-context { grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.9fr); }
 }
 @media (max-width: 480px) {
   .ws-title { font-size: var(--text-xl); }

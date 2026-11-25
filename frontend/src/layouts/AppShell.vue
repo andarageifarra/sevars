@@ -41,7 +41,7 @@ const signatureRequired = computed(() => auth.isAuthenticated
 .sev-shell__content {
   width: 100%;
   min-width: 0;
-  padding: 1.5rem clamp(1rem, 2.4vw, 2rem) 2.5rem;
+  padding: 1rem clamp(1rem, 2.4vw, 2rem) 1.5rem;
 }
 .sev-shell__inner {
   width: 100%;
@@ -93,7 +93,7 @@ const signatureRequired = computed(() => auth.isAuthenticated
 }
 @media (max-width: 767px) {
   .sev-shell__content {
-    padding: 1rem 0.75rem calc(1.5rem + env(safe-area-inset-bottom));
+    padding: 0.75rem 0.75rem calc(1rem + env(safe-area-inset-bottom));
   }
 }
 @media (prefers-reduced-motion: reduce) {

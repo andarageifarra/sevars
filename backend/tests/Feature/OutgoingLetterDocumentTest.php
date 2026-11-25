@@ -53,6 +53,35 @@ class OutgoingLetterDocumentTest extends TestCase
         $this->assertStringContainsString('class="signature-verification"', $html);
     }
 
+    public function test_pdf_view_renders_original_master_header_for_document_html(): void
+    {
+        $letter = new OutgoingLetter([
+            'template_key' => 'surat-edaran',
+            'content' => '<p>Isi dokumen asli.</p>',
+            'subject' => 'Edaran',
+        ]);
+        $masterHeaderHtml = '<p>KOP MASTER ASLI</p>';
+
+        $html = view('documents.outgoing-letter', [
+            'letter' => $letter,
+            'issuedDate' => '29 Oktober 2026',
+            'approverName' => 'Kepala Sekolah',
+            'approverPosition' => 'Kepala Sekolah',
+            'approverNip' => null,
+            'approverRankGrade' => null,
+            'letterheadSealDataUri' => '',
+            'qrDataUri' => '',
+            'signatureDataUri' => null,
+            'verificationUrl' => '',
+            'verificationCode' => 'SEVARS-TEST',
+            'masterHeaderHtml' => $masterHeaderHtml,
+        ])->render();
+
+        $this->assertStringContainsString('<div class="master-document-header">'.$masterHeaderHtml.'</div>', $html);
+        $this->assertStringContainsString('Isi dokumen asli.', $html);
+        $this->assertStringNotContainsString('class="letterhead"', $html);
+    }
+
     public function test_final_pdf_is_generated_with_official_letterhead_seal_asset(): void
     {
         Storage::fake('local');
@@ -79,6 +108,43 @@ class OutgoingLetterDocumentTest extends TestCase
         $this->assertEqualsWithDelta(609.4488, (float) $pageSize[3], 0.001);
         $this->assertEqualsWithDelta(935.4331, (float) $pageSize[4], 0.001);
         $this->assertGreaterThan(1, preg_match_all('~/Type\s*/Page\b~', $pdf));
+    }
+
+    public function test_sppd_pdf_uses_landscape_pages_and_current_signer(): void
+    {
+        Storage::fake('local');
+        $letter = OutgoingLetter::factory()->create([
+            'letter_number' => '800/12/SMKN11/XI/2026',
+            'issued_at' => now(),
+            'template_key' => 'surat-perjalanan-dinas',
+            'placeholder_values' => [
+                'nama_pegawai' => 'Rina Purnamasari',
+                'nip_pegawai' => '198201012010012003',
+                'maksud_perjalanan' => 'Koordinasi kegiatan',
+                'tempat_berangkat' => 'Bandung',
+                'tempat_tujuan' => 'Cirebon',
+            ],
+        ]);
+        $letter->setRelation('signer', new User([
+            'name' => 'SRI WAHYUNI',
+            'position' => 'Kepala Sekolah',
+            'nip' => '197001012000012001',
+        ]));
+        QrVerification::forceCreate([
+            'outgoing_letter_id' => $letter->id,
+            'code' => 'SEVARS-SPPDTEST01',
+            'is_active' => true,
+            'activated_at' => now(),
+        ]);
+
+        $path = app(OutgoingLetterDocumentService::class)->ensureStored($letter);
+        $pdf = Storage::disk('local')->get($path);
+
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertSame(1, preg_match('~/MediaBox\s+\[([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\]~', $pdf, $pageSize));
+        $this->assertEqualsWithDelta(935.4331, (float) $pageSize[3], 0.001);
+        $this->assertEqualsWithDelta(609.4488, (float) $pageSize[4], 0.001);
+        $this->assertSame(2, preg_match_all('~/Type\s*/Page\b~', $pdf));
     }
 
     public function test_final_pdf_embeds_canvas_signature_png(): void

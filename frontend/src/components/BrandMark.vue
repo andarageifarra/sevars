@@ -75,7 +75,7 @@ const tag = computed(() => (props.to ? 'router-link' : 'span'))
       <strong class="sev-brandmark__title">{{ resolvedTitle }}</strong>
       <small v-if="resolvedSubtitle" class="sev-brandmark__subtitle">{{ resolvedSubtitle }}</small>
     </span>
-    <span class="sr-only">SEVARS — Sebelas Archive System · SMKN 11 Bandung</span>
+    <span class="sr-only">SEVARS, Sebelas Archive System, SMKN 11 Bandung</span>
   </component>
 </template>
 

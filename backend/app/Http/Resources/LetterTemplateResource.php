@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\LetterTemplate;
+use App\Services\OutgoingLetterMasterTemplateService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,6 +17,8 @@ class LetterTemplateResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $metadata = $this->metadata ?? [];
+
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -25,6 +28,11 @@ class LetterTemplateResource extends JsonResource
             'placeholders' => $this->placeholders ?? [],
             'status' => $this->status,
             'metadata' => $this->metadata,
+            'document_variants' => app(OutgoingLetterMasterTemplateService::class)
+                ->documentVariantsForTemplate(
+                    $metadata['official_template_key'] ?? null,
+                    $metadata['word_template_path'] ?? null
+                ),
             'creator' => $this->whenLoaded('creator', fn () => [
                 'id' => $this->creator->id,
                 'name' => $this->creator->name,

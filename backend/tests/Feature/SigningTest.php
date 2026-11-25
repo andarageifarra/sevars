@@ -6,6 +6,7 @@ use App\Models\ClassificationCode;
 use App\Models\OutgoingLetter;
 use App\Models\QrVerification;
 use App\Models\Role;
+use App\Models\Signature;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -122,10 +123,20 @@ class SigningTest extends TestCase
         $this->assertDatabaseCount('signatures', 0);
     }
 
-    public function test_my_signatures_queue(): void
+    public function test_pending_signatures_are_visible_in_my_signature_queue(): void
     {
+        $letter = $this->issuedLetter();
+        $signature = Signature::factory()->create([
+            'outgoing_letter_id' => $letter->id,
+            'signer_id' => $this->kepala->id,
+            'mode' => Signature::MODE_PARALLEL,
+        ]);
         Sanctum::actingAs($this->kepala);
-        $this->getJson('/api/v1/my-signatures')->assertNotFound();
+
+        $this->getJson('/api/v1/my-signatures')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $signature->id);
     }
 
     public function test_qr_verify_public_flow(): void

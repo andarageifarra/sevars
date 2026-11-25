@@ -68,7 +68,7 @@ class IncomingLetter extends Model
      */
     public static function allowedLetterNatures(): array
     {
-        return ['very_urgent', 'urgent', 'confidential'];
+        return ['normal', 'very_urgent', 'urgent', 'confidential'];
     }
 
     /**

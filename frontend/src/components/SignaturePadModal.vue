@@ -137,7 +137,7 @@ watch(
       />
       <p v-if="error" class="sev-signature-pad__error" role="alert">{{ error }}</p>
       <div class="sev-signature-pad__actions">
-        <AppButton variant="secondary" :disabled="saving" @click="clearCanvas">Hapus / Ulangi</AppButton>
+        <AppButton variant="secondary" :disabled="saving" @click="clearCanvas">Hapus tanda tangan</AppButton>
       </div>
     </div>
     <template #footer>

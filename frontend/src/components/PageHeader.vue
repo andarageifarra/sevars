@@ -8,25 +8,26 @@ defineProps({
   meta: { type: Array, default: () => [] },
   breadcrumb: { type: Array, default: () => [] },
   backTo: { type: [String, Object], default: null },
+  hideTitle: { type: Boolean, default: false },
 })
 </script>
 
 <template>
-  <div class="sev-page-header">
-    <div class="sev-page-header__main">
+  <div v-if="!hideTitle || description || eyebrow || meta.length || breadcrumb.length || $slots.actions" class="sev-page-header">
+    <div v-if="!hideTitle || description || eyebrow || meta.length || breadcrumb.length" class="sev-page-header__main">
       <nav v-if="breadcrumb.length" class="sev-breadcrumb" aria-label="Breadcrumb">
         <ol>
           <li v-for="(item, i) in breadcrumb" :key="i">
             <router-link v-if="item.to && i < breadcrumb.length - 1" :to="item.to">{{ item.label }}</router-link>
             <span v-else aria-current="page">{{ item.label }}</span>
-            <span v-if="i < breadcrumb.length - 1" class="sev-breadcrumb__sep" aria-hidden="true">/</span>
+            <span v-if="i < breadcrumb.length - 1" class="sev-breadcrumb__sep" aria-hidden="true">›</span>
           </li>
         </ol>
       </nav>
       <p v-if="eyebrow || $slots.eyebrow" class="sev-eyebrow sev-page-header__eyebrow">
         <slot name="eyebrow">{{ eyebrow }}</slot>
       </p>
-      <div class="sev-page-header__title-row">
+      <div v-if="!hideTitle" class="sev-page-header__title-row">
         <router-link v-if="backTo" :to="backTo" class="sev-back" aria-label="Kembali">
           <ArrowLeft aria-hidden="true" />
         </router-link>
@@ -44,6 +45,7 @@ defineProps({
       <slot name="actions" />
     </div>
   </div>
+  <h1 v-if="hideTitle" class="sev-visually-hidden">{{ title }}</h1>
 </template>
 
 <style scoped>

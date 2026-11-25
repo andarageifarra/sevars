@@ -28,6 +28,8 @@ use App\Services\ArchiveService;
 use App\Services\NotificationService;
 use App\Services\OutgoingLetterAttachmentService;
 use App\Services\OutgoingLetterDocumentService;
+use App\Services\OutgoingLetterHtmlSanitizer;
+use App\Services\OutgoingLetterMasterTemplateService;
 use App\Services\OutgoingLetterWordDocumentService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -37,12 +39,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use RuntimeException;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OutgoingLetterController extends Controller
 {
+    public function __construct(private readonly OutgoingLetterHtmlSanitizer $htmlSanitizer) {}
+
     public function nextNumbers(Request $request, LetterNumberingService $numbering): JsonResponse
     {
         Gate::authorize('create', OutgoingLetter::class);
@@ -139,6 +144,7 @@ class OutgoingLetterController extends Controller
                 'placeholder_values' => $snapshot['values'],
                 'template_id' => $snapshot['template_id'],
                 'template_name' => $snapshot['template_name'],
+                'template_key' => $snapshot['template_key'],
                 'status' => OutgoingLetter::STATUS_DRAFT,
                 'created_by' => $request->user()->id,
             ])->save();
@@ -161,20 +167,49 @@ class OutgoingLetterController extends Controller
         ], 201);
     }
 
-    public function show(OutgoingLetter $outgoing_letter): JsonResponse
-    {
+    public function show(
+        OutgoingLetter $outgoing_letter,
+        OutgoingLetterMasterTemplateService $masterTemplates
+    ): JsonResponse {
         Gate::authorize('view', $outgoing_letter);
 
         $outgoing_letter->load(['creator', 'template', 'classificationCode', 'archive', 'reviews.reviewer', 'approvals.approver', 'signatures.signer', 'qrVerification', 'signer']);
+        $data = (new OutgoingLetterResource($outgoing_letter))->toArray(request());
+        $metadata = $outgoing_letter->template?->metadata ?? [];
+        $data['document_header_html'] = $masterTemplates->headerHtmlForTemplate(
+            $metadata['official_template_key'] ?? $outgoing_letter->template_key,
+            $metadata['word_template_path'] ?? null
+        );
+        $data['document_page_setup'] = $masterTemplates->pageSetupForTemplate(
+            $metadata['official_template_key'] ?? $outgoing_letter->template_key,
+            $metadata['word_template_path'] ?? null
+        );
 
         return response()->json([
-            'data' => new OutgoingLetterResource($outgoing_letter),
+            'data' => $data,
         ]);
     }
 
     public function update(UpdateOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
     {
-        $outgoing_letter->update($request->safe()->except(['attachments']));
+        $updates = $request->safe()->except(['attachments', 'template_id']);
+        if ($request->has('template_id')) {
+            $snapshot = $this->buildSnapshot(
+                $request->input('template_id'),
+                $request->input('placeholder_values', []),
+                $request->input('content', $outgoing_letter->content)
+            );
+            $updates['content'] = $snapshot['content'];
+            $outgoing_letter->forceFill([
+                'placeholder_values' => $snapshot['values'],
+                'template_id' => $snapshot['template_id'],
+                'template_name' => $snapshot['template_name'],
+                'template_key' => $snapshot['template_key'],
+            ]);
+        } elseif (isset($updates['content']) && $this->isDocumentHtml($updates['content'])) {
+            $updates['content'] = $this->htmlSanitizer->sanitize($updates['content']);
+        }
+        $outgoing_letter->update($updates);
         if ($request->hasFile('attachments')) {
             $outgoing_letter->forceFill([
                 'attachments' => [
@@ -641,6 +676,7 @@ class OutgoingLetterController extends Controller
         if (! $qr->is_active) {
             $qr->forceFill(['is_active' => true, 'activated_at' => now()])->save();
         }
+
         $outgoing_letter->load(['qrVerification', 'signer']);
 
         return response()->streamDownload(
@@ -650,8 +686,52 @@ class OutgoingLetterController extends Controller
         );
     }
 
+    public function wordPreview(
+        Request $request,
+        OutgoingLetterWordDocumentService $documents,
+        OutgoingLetterMasterTemplateService $masterTemplates
+    ): StreamedResponse {
+        Gate::authorize('create', OutgoingLetter::class);
+        $validated = $request->validate([
+            'template_id' => [
+                'required',
+                'integer',
+                Rule::exists('letter_templates', 'id')
+                    ->where('status', LetterTemplate::STATUS_ACTIVE),
+            ],
+            'classification_code_id' => ['required', 'integer', 'exists:classification_codes,id'],
+            'subject' => ['required', 'string', 'max:255'],
+            'content' => ['required', 'string', 'max:100000'],
+        ]);
+        $template = LetterTemplate::findOrFail($validated['template_id']);
+        $templateKey = $masterTemplates->keyForTemplate(
+            $template->metadata['official_template_key'] ?? null,
+            $template->metadata['word_template_path'] ?? null
+        );
+        abort_unless($masterTemplates->isMasterDocument($templateKey), 422, 'Template ini tidak memiliki master Word resmi.');
+        $letter = new OutgoingLetter([
+            'registration_number' => 'PRATINJAU',
+            'classification_code_id' => $validated['classification_code_id'],
+            'subject' => $validated['subject'],
+            'content' => $this->htmlSanitizer->sanitize($validated['content']),
+            'issued_at' => now(),
+        ]);
+        $letter->forceFill([
+            'template_id' => $template->id,
+            'template_name' => $template->name,
+            'template_key' => $templateKey,
+        ]);
+        $letter->setRelation('signer', null);
+
+        return response()->streamDownload(
+            fn () => print $documents->generate($letter),
+            'pratinjau-surat-keluar.docx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+        );
+    }
+
     /**
-     * Start an Internal Signature (Demo) round: sequential signers sign
+     * Start an internal-signature round: sequential signers sign
      * in order, parallel signers sign in any order.
      */
     public function initiateSigning(InitiateSigningRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
@@ -763,21 +843,36 @@ class OutgoingLetterController extends Controller
      * operator-written continuation.
      *
      * @param  array<string, mixed>|null  $values
-     * @return array{content: string, values: array|null, template_id: int|null, template_name: string|null}
+     * @return array{content: string, values: array|null, template_id: int|null, template_name: string|null, template_key: string|null}
      */
     private function buildSnapshot(mixed $templateId, mixed $values, mixed $content): array
     {
         if ($templateId === null) {
+            $content = is_string($content) && $this->isDocumentHtml($content)
+                ? $this->htmlSanitizer->sanitize($content)
+                : (string) $content;
+
             return [
-                'content' => (string) $content,
+                'content' => $content,
                 'values' => null,
                 'template_id' => null,
                 'template_name' => null,
+                'template_key' => null,
             ];
         }
 
         $template = LetterTemplate::findOrFail($templateId);
         $values = is_array($values) ? $values : [];
+
+        if (is_string($content) && $this->isDocumentHtml($content)) {
+            return [
+                'content' => $this->htmlSanitizer->sanitize($content),
+                'values' => $values === [] ? null : $values,
+                'template_id' => $template->id,
+                'template_name' => $template->name,
+                'template_key' => $template->metadata['official_template_key'] ?? null,
+            ];
+        }
 
         $rendered = preg_replace_callback(
             '/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/',
@@ -798,7 +893,13 @@ class OutgoingLetterController extends Controller
             'values' => $values === [] ? null : $values,
             'template_id' => $template->id,
             'template_name' => $template->name,
+            'template_key' => $template->metadata['official_template_key'] ?? null,
         ];
+    }
+
+    private function isDocumentHtml(string $content): bool
+    {
+        return preg_match('/<\s*(?:p|br|div|table|ol|ul|h[1-6])\b/i', $content) === 1;
     }
 
     /**

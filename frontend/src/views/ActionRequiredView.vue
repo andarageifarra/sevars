@@ -89,6 +89,7 @@ onMounted(loadActions)
   <div class="sev-page sev-actions">
     <PageHeader
       title="Perlu Tindakan"
+      hide-title
       :description="isKepalaSekolah
         ? 'Persetujuan surat keluar, disposisi, dan tanda tangan internal yang menjadi giliran Anda.'
         : isKepalaTu
@@ -109,7 +110,7 @@ onMounted(loadActions)
     <template v-else>
       <section v-if="outgoing.length" class="sev-actions__section" aria-labelledby="outgoing-actions-title">
         <h2 id="outgoing-actions-title" class="sev-section-title">
-          {{ isKepalaSekolah ? 'Surat Keluar Menunggu Persetujuan' : 'Draf / Revisi Surat Keluar' }}
+          {{ isKepalaSekolah ? 'Surat Keluar Menunggu Persetujuan' : 'Draf dan surat yang dikembalikan untuk perbaikan' }}
         </h2>
         <ul class="sev-actions__list">
           <li v-for="item in outgoing" :key="`outgoing-${item.id}`" class="sev-actions__item">
@@ -159,13 +160,13 @@ onMounted(loadActions)
       </section>
 
       <section v-if="signatures.length" class="sev-actions__section" aria-labelledby="signature-actions-title">
-        <h2 id="signature-actions-title" class="sev-section-title">Tanda Tangan Internal</h2>
+        <h2 id="signature-actions-title" class="sev-section-title">Pencatatan Tanda Tangan</h2>
         <ul class="sev-actions__list">
           <li v-for="item in signatures" :key="`signature-${item.id}`" class="sev-actions__item">
             <div class="sev-actions__main">
               <span class="sev-doc-number">{{ item.letter?.registration_number }}</span>
               <strong>{{ item.letter?.subject }}</strong>
-              <small>Catatan tanda tangan internal; bukan penerbitan TTE surat.</small>
+              <small>Tindakan ini mencatat persetujuan di aplikasi, bukan tanda tangan elektronik pada surat.</small>
             </div>
             <AppButton
               variant="primary"
@@ -174,7 +175,7 @@ onMounted(loadActions)
               :disabled="signingId !== null"
               @click="handleSign(item)"
             >
-              Tandai ditandatangani
+              Catat tanda tangan
             </AppButton>
           </li>
         </ul>

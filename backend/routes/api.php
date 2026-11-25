@@ -12,7 +12,6 @@ use App\Http\Controllers\Api\V1\IncomingLetterController;
 use App\Http\Controllers\Api\V1\LetterTemplateController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OutgoingLetterController;
-use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\RetentionController;
 use App\Http\Controllers\Api\V1\RoleController;
@@ -40,8 +39,6 @@ Route::prefix('v1')->group(function () {
     // Public authentication.
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
-    Route::post('/password/forgot', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1');
-    Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
 
     // Authenticated session. Show/update on users is policy-gated
     // (admins any account, users their own) inside the controller.
@@ -81,6 +78,7 @@ Route::prefix('v1')->group(function () {
         // Template Surat + Surat Keluar + Review. Mutation authorization
         // lives in FormRequests and policies, never in the frontend.
         Route::get('/outgoing-letters/next-numbers', [OutgoingLetterController::class, 'nextNumbers']);
+        Route::post('/outgoing-letters/word-preview', [OutgoingLetterController::class, 'wordPreview']);
         Route::apiResource('letter-templates', LetterTemplateController::class)
             ->parameters(['letter-templates' => 'letter_template']);
         Route::apiResource('outgoing-letters', OutgoingLetterController::class)

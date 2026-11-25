@@ -57,8 +57,8 @@ const isFiltering = computed(() => search.value.trim() !== '' || status.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada pengguna yang sesuai' : 'Belum ada pengguna'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil — ubah filter.'
-    : 'Pengguna yang didaftarkan tercatat di sini.'
+    ? 'Tidak ada hasil. Ubah filter.'
+    : 'Belum ada pengguna yang terdaftar.'
 ))
 
 const ROLE_TONE = { admin: 'primary', staf_tu: 'info', kepala_tu: 'warning', kepala_sekolah: 'success' }
@@ -266,6 +266,7 @@ onMounted(() => fetchUsers(1))
   <div class="sev-page">
     <PageHeader
       title="Pengguna"
+      hide-title
     >
       <template #actions>
         <AppButton variant="primary" @click="openCreate">Tambah Pengguna</AppButton>
@@ -385,7 +386,7 @@ onMounted(() => fetchUsers(1))
             v-model="editor.form.email"
             label="Email"
             type="email"
-            placeholder="nama@gmail.com"
+            placeholder="Masukkan alamat email"
             pattern="[A-Za-z0-9._%+-]+@[Gg][Mm][Aa][Ii][Ll]\.[Cc][Oo][Mm]"
             title="Gunakan alamat email yang berakhiran @gmail.com."
             hint="Gunakan alamat Gmail aktif."
@@ -431,7 +432,7 @@ onMounted(() => fetchUsers(1))
           <TextInput v-model="editor.form.nip" label="NIP (opsional)" :error="fieldError('nip')" />
           <TextInput v-model="editor.form.phone" label="Telepon (opsional)" :error="fieldError('phone')" />
         </div>
-        <TextInput v-model="editor.form.rank_grade" label="Pangkat/Golongan (opsional)" :error="fieldError('rank_grade')" />
+        <TextInput v-model="editor.form.rank_grade" label="Pangkat dan golongan (opsional)" :error="fieldError('rank_grade')" />
         <TextInput v-model="editor.form.position" label="Jabatan (opsional)" :error="fieldError('position')" />
       </form>
       <template #footer>

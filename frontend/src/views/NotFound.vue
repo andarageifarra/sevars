@@ -13,7 +13,7 @@ import PageHeader from '@/components/PageHeader.vue'
     />
     <div>
       <EmptyState
-        title="404 — Halaman tidak ditemukan"
+        title="404: Halaman tidak ditemukan"
         description="Periksa kembali alamat, atau kembali ke dasbor untuk melanjutkan."
       >
         <template #action>

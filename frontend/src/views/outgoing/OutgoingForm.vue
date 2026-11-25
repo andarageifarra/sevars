@@ -1,262 +1,351 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { Download } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
-import { createOutgoingLetter, getNextOutgoingNumbers, getOutgoingLetter, getTemplate, listTemplates, updateOutgoingLetter } from '@/api/outgoing'
+import {
+  createOutgoingLetter,
+  getNextOutgoingNumbers,
+  getOutgoingLetter,
+  getOutgoingWordPreview,
+  getTemplate,
+  listTemplates,
+  submitOutgoingLetter,
+  updateOutgoingLetter,
+} from '@/api/outgoing'
 import { listAllClassifications } from '@/api/archive'
 import AppButton from '@/components/AppButton.vue'
 import ClassificationPicker from '@/components/ClassificationPicker.vue'
-import AppSelect from '@/components/AppSelect.vue'
-import AppSkeleton from '@/components/AppSkeleton.vue'
-import AppTextarea from '@/components/AppTextarea.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import OutgoingLetterSheet from '@/components/OutgoingLetterSheet.vue'
+import OutgoingDocumentEditor from '@/components/OutgoingDocumentEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TextInput from '@/components/TextInput.vue'
 
 const route = useRoute()
 const router = useRouter()
-
-const isEdit = !!route.params.id
+const isEdit = computed(() => Boolean(route.params.id))
 
 const form = ref({
-  registration_number: '',
-  subject: '',
-  priority: 'normal',
-  content: '',
-  introductory_text: '',
-  closing_text: '',
+  template_id: '',
   classification_code_id: '',
-  security_classification: 'B',
-  recipient_name: '',
-  recipient_position: '',
-  recipient_institution: '',
-  recipient_address: '',
-  recipient_alignment: 'left',
-  attachment_note: '',
+  subject: '',
+  content: '',
 })
-
 const templates = ref([])
-const templateId = ref('')
 const selectedTemplate = ref(null)
-const templateLoading = ref(false)
-const placeholderValues = ref({})
-let templateLoadSequence = 0
+const selectedVariant = ref('')
 const classificationCodes = ref([])
-const numberPreview = ref(null)
-const attachments = ref([])
-const existingAttachments = ref([])
-
-const fieldErrors = ref({})
-const formError = ref('')
-const formElement = ref(null)
+const templateLoading = ref(false)
+const loading = ref(true)
 const saving = ref(false)
-const loading = ref(isEdit || true)
+const downloading = ref(false)
 const loadError = ref('')
+const formError = ref('')
+const fieldErrors = ref({})
+const initialSnapshot = ref(null)
+const templateDetailCache = new Map()
+let templateLoadSequence = 0
+let templateRequestController = null
+let templatePrefetchController = null
+let skipTemplateReset = false
 
-const templateOptions = computed(() => [
-  { value: '', label: 'Tanpa template — tulis bebas' },
-  ...templates.value
-    .filter((t) => t.status === 'active')
-    .map((t) => ({ value: String(t.id), label: t.name })),
-])
+const templateOptions = computed(() => templates.value
+  .filter((template) => template.status === 'active' && template.metadata?.word_template_path)
+  .map((template) => ({
+    value: String(template.id),
+    label: template.metadata.word_template_path.split(/[\\/]/).pop()?.replace(/\.docx$/i, '') || template.name,
+    variants: template.document_variants ?? [],
+  })))
+const isSppd = computed(() => selectedTemplate.value?.metadata?.official_template_key === 'surat-perjalanan-dinas')
+const hasUnsavedChanges = computed(() => initialSnapshot.value !== null
+  && initialSnapshot.value !== currentSnapshot())
 
-function placeholderLabel(key) {
-  const words = key.toLowerCase().split('_').filter(Boolean)
-  const acronyms = { nip: 'NIP', spd: 'SPD' }
-  const conjunctions = new Set(['dan', 'yang', 'di', 'ke', 'dengan', 'untuk'])
-  const label = words.map((word, index) => {
-    if (acronyms[word]) return acronyms[word]
-    if (index > 0 && conjunctions.has(word)) return word
-    return `${word.charAt(0).toUpperCase()}${word.slice(1)}`
-  }).join(' ')
-
-  return label
-    .replace(/^Hari Tanggal$/, 'Hari dan tanggal')
-    .replace(/^Waktu Tempat$/, 'Waktu dan tempat')
-    .replace(/^Pangkat Golongan$/, 'Pangkat/golongan')
+function currentSnapshot() {
+  return JSON.stringify(form.value)
 }
 
-const previewContent = computed(() => {
-  let body = form.value.content
-  if (!isEdit && selectedTemplate.value) {
-    body = selectedTemplate.value.body
-    for (const [key, value] of Object.entries(placeholderValues.value)) {
-      const pattern = new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`, 'g')
-      body = body.replace(pattern, value ?? '')
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;',
+  })[character])
+}
+
+function normalizeContent(content) {
+  const value = String(content ?? '')
+  if (/<\s*(?:p|div|table|ol|ul|h[1-6])\b/i.test(value)) return value
+
+  return value.split(/\r?\n/).map((line) => `<p>${escapeHtml(line) || '<br>'}</p>`).join('')
+}
+
+function templateDetailCacheKey(id, variant = '') {
+  return `${id}:${variant || 'default'}`
+}
+
+async function preloadTemplateDetails(options, signal) {
+  const entries = []
+  const seen = new Set()
+  for (const template of options) {
+    if (template.status !== 'active' || !template.metadata?.word_template_path || seen.has(String(template.id))) continue
+    seen.add(String(template.id))
+    const variants = template.document_variants?.length
+      ? template.document_variants.map((variant) => variant.id)
+      : ['']
+    for (const variant of variants) entries.push({ id: String(template.id), variant })
+  }
+
+  let nextEntry = 0
+  const workers = Array.from({ length: Math.min(3, entries.length) }, async () => {
+    while (nextEntry < entries.length) {
+      const entry = entries[nextEntry++]
+      const cacheKey = templateDetailCacheKey(entry.id, entry.variant)
+      if (templateDetailCache.has(cacheKey)) continue
+      try {
+        const { data } = await getTemplate(entry.id, {
+          params: entry.variant ? { variant: entry.variant } : {},
+          signal,
+        })
+        if (signal.aborted) return
+        templateDetailCache.set(cacheKey, data.data)
+      } catch (error) {
+        if (signal.aborted) return
+        console.warn(`Preload master template ${entry.id} gagal:`, toApiError(error).message)
+      }
     }
-    const additionalContent = form.value.content.trim()
-    if (additionalContent) body = `${body.trimEnd()}\n\n${additionalContent}`
-  }
-  return body
-})
-
-async function loadTemplates() {
-  try {
-    const { data } = await listTemplates({ per_page: 100 })
-    templates.value = data.data ?? []
-  } catch {
-    templates.value = []
-  }
+  })
+  await Promise.all(workers)
 }
 
-async function loadTemplateDetail() {
+async function loadTemplateDetail(id, replaceContent = true, variant = '') {
   const sequence = ++templateLoadSequence
+  templateRequestController?.abort()
+  templateRequestController = null
   formError.value = ''
+  if (!id) {
+    selectedTemplate.value = null
+    if (replaceContent) form.value.content = ''
+    templateLoading.value = false
+    return
+  }
+
+  const cached = templateDetailCache.get(templateDetailCacheKey(id, variant))
+  if (cached) {
+    selectedTemplate.value = cached
+    if (replaceContent) {
+      if (cached.metadata?.word_template_path && !cached.document_html?.trim()) {
+        formError.value = 'Isi format surat tidak tersedia. Muat ulang halaman atau hubungi administrator.'
+      } else {
+        form.value.content = cached.document_html || normalizeContent(cached.body)
+      }
+    }
+    templateLoading.value = false
+    return
+  }
+
+  const controller = new AbortController()
+  templateRequestController = controller
   selectedTemplate.value = null
-  placeholderValues.value = {}
-  templateLoading.value = false
-  if (!templateId.value) return
   templateLoading.value = true
+  if (replaceContent) form.value.content = ''
+
   try {
-    const { data } = await getTemplate(templateId.value)
+    const { data } = await getTemplate(id, {
+      params: variant ? { variant } : {},
+      signal: controller.signal,
+    })
     if (sequence !== templateLoadSequence) return
     selectedTemplate.value = data.data
-    const values = {}
-    for (const key of selectedTemplate.value.placeholders ?? []) values[key] = ''
-    placeholderValues.value = values
+    templateDetailCache.set(templateDetailCacheKey(id, variant), data.data)
+    if (replaceContent) {
+      const masterContent = data.data.document_html
+      if (data.data.metadata?.word_template_path && !masterContent?.trim()) {
+        formError.value = 'Isi format surat tidak tersedia. Muat ulang halaman atau hubungi administrator.'
+        return
+      }
+      form.value.content = masterContent || normalizeContent(data.data.body)
+    }
   } catch (error) {
-    if (sequence === templateLoadSequence) {
+    if (sequence === templateLoadSequence && !controller.signal.aborted) {
       formError.value = toApiError(error).message
     }
   } finally {
-    if (sequence === templateLoadSequence) templateLoading.value = false
+    if (sequence === templateLoadSequence) {
+      templateLoading.value = false
+      if (templateRequestController === controller) templateRequestController = null
+    }
   }
 }
 
-watch(templateId, loadTemplateDetail)
-watch([() => form.value.classification_code_id, () => form.value.security_classification], async ([id, security]) => {
-  numberPreview.value = null
-  if (!id) return
-  try {
-    const { data } = await getNextOutgoingNumbers(id, security)
-    numberPreview.value = data.data
-  } catch {
-    numberPreview.value = null
-  }
+async function reloadMasterDocument() {
+  if (!form.value.template_id || templateLoading.value || !selectedTemplate.value) return
+  if (!window.confirm('Isi dokumen saat ini akan diganti dengan isi bawaan format surat. Lanjutkan?')) return
+  await loadTemplateDetail(form.value.template_id, true, selectedVariant.value)
+}
+
+watch(() => form.value.template_id, async (id) => {
+  const shouldReset = !skipTemplateReset
+  skipTemplateReset = false
+  await loadTemplateDetail(id, shouldReset, selectedVariant.value)
 })
 
 async function loadExisting() {
-  try {
-    const { data } = await getOutgoingLetter(route.params.id)
-    const letter = data.data
-    form.value = {
-      registration_number: letter.registration_number,
-      classification_code_id: String(letter.classification_code_id ?? letter.classification_code?.id ?? ''),
-      security_classification: letter.security_classification || 'B',
-      subject: letter.subject,
-      priority: letter.priority,
-      content: letter.content,
-      introductory_text: letter.introductory_text ?? '',
-      closing_text: letter.closing_text ?? '',
-      recipient_name: letter.recipient_name ?? '',
-      recipient_position: letter.recipient_position ?? '',
-      recipient_institution: letter.recipient_institution ?? '',
-      recipient_address: letter.recipient_address ?? '',
-      recipient_alignment: letter.recipient_alignment || 'left',
-      attachment_note: letter.attachment_note ?? '',
-    }
-    existingAttachments.value = letter.attachments ?? []
-  } catch (error) {
-    loadError.value = toApiError(error).message
-  } finally {
-    loading.value = false
+  const { data } = await getOutgoingLetter(route.params.id)
+  const letter = data.data
+  form.value = {
+    template_id: String(letter.template?.id ?? ''),
+    classification_code_id: String(letter.classification_code_id ?? letter.classification_code?.id ?? ''),
+    subject: letter.subject ?? '',
+    content: normalizeContent(letter.content),
   }
+  selectedVariant.value = templateOptions.value
+    .find((template) => template.value === form.value.template_id)?.variants[0]?.id ?? ''
+  skipTemplateReset = true
 }
 
-async function handleSubmit() {
+async function handleSubmit(action = 'draft') {
   if (saving.value) return
   fieldErrors.value = {}
   formError.value = ''
-  const firstInvalidField = formElement.value?.querySelector(':invalid')
-  if (firstInvalidField) {
-    firstInvalidField.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    firstInvalidField.focus({ preventScroll: true })
-    firstInvalidField.reportValidity()
+  if (!form.value.template_id || !form.value.classification_code_id || !form.value.subject.trim() || !form.value.content.trim()) {
+    formError.value = 'Pilih template, klasifikasi arsip, perihal, dan isi dokumen sebelum menyimpan.'
     return
   }
-  if (!isEdit && templateId.value && (
-    templateLoading.value || String(selectedTemplate.value?.id ?? '') !== String(templateId.value)
-  )) {
-    formError.value = 'Tunggu sampai detail template selesai dimuat, lalu coba simpan kembali.'
+  if (templateLoading.value) {
+    formError.value = 'Tunggu sampai template selesai dimuat.'
     return
   }
+
   saving.value = true
   try {
-    if (isEdit) {
-      await updateOutgoingLetter(route.params.id, buildFormData())
-      router.push(`/app/surat-keluar/${route.params.id}`)
+    const payload = new FormData()
+    payload.append('template_id', form.value.template_id)
+    payload.append('classification_code_id', form.value.classification_code_id)
+    payload.append('subject', form.value.subject)
+    payload.append('content', form.value.content)
+    let letterId
+    if (isEdit.value) {
+      letterId = route.params.id
+      await updateOutgoingLetter(letterId, payload)
     } else {
-      const payload = buildFormData()
-      if (templateId.value) {
-        payload.append('template_id', String(Number(templateId.value)))
-        for (const [key, value] of Object.entries(placeholderValues.value)) {
-          payload.append(`placeholder_values[${key}]`, value ?? '')
-        }
-      } else {
-        payload.set('content', form.value.content)
-      }
       const { data } = await createOutgoingLetter(payload)
-      router.push(`/app/surat-keluar/${data.data.id}`)
+      letterId = data.data.id
+      if (action === 'submit') {
+        initialSnapshot.value = currentSnapshot()
+        await router.replace(`/app/surat-keluar/${letterId}/ubah`)
+      }
     }
+
+    if (action === 'submit') {
+      await submitOutgoingLetter(letterId)
+    }
+    initialSnapshot.value = currentSnapshot()
+    await router.push(`/app/surat-keluar/${letterId}`)
   } catch (error) {
     const apiError = toApiError(error)
-    if (apiError.status === 422) {
-      fieldErrors.value = Object.fromEntries(
-        Object.entries(apiError.errors || {}).map(([key, messages]) => [key, messages?.[0] ?? 'Tidak valid.']),
-      )
-      formError.value = 'Periksa kembali isian formulir.'
-      await nextTick()
-      focusFirstInvalidField()
-    } else {
-      formError.value = apiError.message
-    }
+    fieldErrors.value = Object.fromEntries(
+      Object.entries(apiError.errors || {}).map(([key, messages]) => [key, messages?.[0] ?? 'Tidak valid.']),
+    )
+    formError.value = apiError.status === 422 ? 'Periksa kembali metadata dan isi dokumen.' : apiError.message
   } finally {
     saving.value = false
   }
 }
 
-function focusFirstInvalidField() {
-  const invalidField = formElement.value?.querySelector('.has-error, [aria-invalid="true"]')
-  if (!invalidField) return
-  const control = invalidField.matches('input, select, textarea, button, [tabindex]')
-    ? invalidField
-    : invalidField.querySelector('input, select, textarea, button, [tabindex]')
-  const target = control ?? invalidField
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  target.focus({ preventScroll: true })
-}
-
-function buildFormData() {
-  const payload = new FormData()
-  for (const [key, value] of Object.entries(form.value)) {
-    if (key === 'registration_number') continue
-    payload.append(key, value ?? '')
+async function downloadWordPreview() {
+  if (downloading.value) return
+  downloading.value = true
+  formError.value = ''
+  try {
+    const { data } = await getOutgoingWordPreview({
+      template_id: form.value.template_id,
+      classification_code_id: form.value.classification_code_id,
+      subject: form.value.subject,
+      content: form.value.content,
+    })
+    const url = URL.createObjectURL(new Blob([data], {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'pratinjau-surat-keluar.docx'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  } catch (error) {
+    formError.value = toApiError(error).message
+  } finally {
+    downloading.value = false
   }
-  for (const file of attachments.value) payload.append('attachments[]', file)
-  return payload
 }
 
-function onAttachmentsSelected(event) {
-  attachments.value = Array.from(event.target.files ?? [])
-}
+onBeforeRouteLeave(() => {
+  if (saving.value || !hasUnsavedChanges.value) return true
+  return window.confirm('Perubahan dokumen belum disimpan. Yakin meninggalkan halaman ini?')
+})
 
 onMounted(async () => {
   try {
-    classificationCodes.value = await listAllClassifications({ active_only: true })
-  } catch {
-    classificationCodes.value = []
+    const [{ data: templateResponse }, classifications] = await Promise.all([
+      listTemplates({ per_page: 100 }),
+      listAllClassifications({ active_only: true }),
+    ])
+    templates.value = templateResponse.data ?? []
+    classificationCodes.value = classifications
+    templatePrefetchController = new AbortController()
+    await preloadTemplateDetails(templates.value, templatePrefetchController.signal)
+    if (isEdit.value) await loadExisting()
+  } catch (error) {
+    if (!templatePrefetchController?.signal.aborted) loadError.value = toApiError(error).message
+  } finally {
+    loading.value = false
+    initialSnapshot.value = currentSnapshot()
   }
-  await loadTemplates()
-  if (isEdit) await loadExisting()
-  else loading.value = false
 })
+
+function selectTemplate(id, variantId = '') {
+  const nextId = String(id)
+  const template = templateOptions.value.find((option) => option.value === nextId)
+  const nextVariant = variantId || template?.variants[0]?.id || ''
+  if (nextId === String(form.value.template_id) && nextVariant === selectedVariant.value) return
+
+  templateLoadSequence++
+  templateRequestController?.abort()
+  templateRequestController = null
+  formError.value = ''
+  selectedTemplate.value = null
+  templateLoading.value = Boolean(nextId)
+  form.value.content = ''
+  selectedVariant.value = nextVariant
+  if (nextId === String(form.value.template_id)) {
+    void loadTemplateDetail(nextId, true, nextVariant)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+
+  form.value.template_id = nextId
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+onBeforeUnmount(() => {
+  templateLoadSequence++
+  templateRequestController?.abort()
+  templatePrefetchController?.abort()
+})
+
+function printDocument() {
+  window.print()
+}
 </script>
 
 <template>
-  <div class="sev-page">
+  <div class="sev-page outgoing-form-page">
     <PageHeader
       :title="isEdit ? 'Ubah Draf Surat' : 'Buat Surat Keluar'"
+      hide-title
       :breadcrumb="[
         { label: 'Surat Keluar', to: '/app/surat-keluar' },
         { label: isEdit ? 'Ubah' : 'Baru' },
@@ -264,216 +353,134 @@ onMounted(async () => {
       back-to="/app/surat-keluar"
     />
 
-    <div v-if="loading" class="sev-loading" aria-label="Memuat formulir">
-      <AppSkeleton height="2.5rem" />
-      <AppSkeleton height="2.5rem" />
-      <AppSkeleton height="8rem" />
-    </div>
+    <div v-if="loading" class="outgoing-form-loading" role="status">Memuat dokumen…</div>
+    <EmptyState v-else-if="loadError" title="Gagal memuat data" :description="loadError">
+      <template #action><AppButton variant="secondary" to="/app/surat-keluar">Kembali</AppButton></template>
+    </EmptyState>
 
-    <div v-else-if="loadError">
-      <EmptyState title="Gagal memuat data" :description="loadError">
-        <template #action><AppButton variant="secondary" to="/app/surat-keluar">Kembali</AppButton></template>
-      </EmptyState>
-    </div>
+    <form v-else class="outgoing-form" @submit.prevent="handleSubmit('draft')">
+      <div v-if="formError" class="outgoing-form__error" role="alert">{{ formError }}</div>
+      <p v-if="templateLoading" class="outgoing-form__loading" role="status">Memuat format surat…</p>
 
-    <form ref="formElement" v-else class="sev-doc-frame sev-form" novalidate @submit.prevent="handleSubmit">
-      <div class="sev-outgoing-layout">
-      <div class="sev-form__body">
-      <div v-if="formError" class="sev-alert" role="alert">{{ formError }}</div>
-
-      <AppSelect
-        v-if="!isEdit"
-        v-model="templateId"
-        label="Template surat"
-        :options="templateOptions"
-        :error="fieldErrors.template_id || ''"
-      />
-
-      <div class="sev-number-section">
-        <div class="sev-number-preview">
-          <span class="sev-field__label">Nomor surat resmi (otomatis)</span>
-          <p class="sev-doc-number">{{ isEdit ? '—' : numberPreview?.letter_number || '—' }}</p>
-          <p class="sev-caption">Dibuat berdasarkan klasifikasi arsip dan tingkat keamanan yang dipilih.</p>
-        </div>
-        <ClassificationPicker
-          v-model="form.classification_code_id"
-          label="Klasifikasi urusan arsip"
-          required
-          :classifications="classificationCodes"
-          :error="fieldErrors.classification_code_id || ''"
-        />
-        <AppSelect
-          v-model="form.security_classification"
-          label="Tingkat keamanan naskah"
-          :options="[
-            { value: 'B', label: 'Biasa / terbuka' },
-            { value: 'T', label: 'Terbatas' },
-            { value: 'R', label: 'Rahasia' },
-            { value: 'SR', label: 'Sangat rahasia' },
-          ]"
-        />
-      </div>
-
-      <TextInput
-        v-model="form.attachment_note"
-        label="Lampiran"
-        placeholder="Contoh: 1 berkas"
-        :error="fieldErrors.attachment_note || ''"
-      />
-      <label class="sev-field" :class="{ 'has-error': fieldErrors.attachments || Object.keys(fieldErrors).some((key) => key.startsWith('attachments.')) }">
-        <span class="sev-field__label">Berkas lampiran (PDF, DOCX, JPG, PNG; maks. 10 MB/berkas)</span>
-        <input type="file" accept=".pdf,.docx,.jpg,.jpeg,.png" multiple @change="onAttachmentsSelected">
-        <span v-if="attachments.length" class="sev-caption">{{ attachments.map((file) => file.name).join(', ') }}</span>
-        <span v-else-if="existingAttachments.length" class="sev-caption">
-          Terlampir: {{ existingAttachments.map((file) => file.name).join(', ') }}
-        </span>
-        <span v-if="fieldErrors.attachments" class="sev-field__error" role="alert">{{ fieldErrors.attachments }}</span>
-      </label>
-
-      <TextInput
-        v-model="form.subject"
-        label="Perihal"
-        placeholder="Perihal surat keluar"
-        required
-        :error="fieldErrors.subject || ''"
-      />
-
-      <fieldset class="sev-recipient-fields">
-        <legend class="sev-field__label">Alamat tujuan (Kepada Yth.)</legend>
-        <TextInput v-model="form.recipient_name" label="Nama penerima" :error="fieldErrors.recipient_name || ''" />
-        <TextInput v-model="form.recipient_position" label="Jabatan penerima" :error="fieldErrors.recipient_position || ''" />
-        <TextInput v-model="form.recipient_institution" label="Nama perusahaan/instansi" :error="fieldErrors.recipient_institution || ''" />
-        <AppTextarea v-model="form.recipient_address" label="Alamat" :rows="2" :error="fieldErrors.recipient_address || ''" />
-        <AppSelect
-          v-model="form.recipient_alignment"
-          label="Posisi alamat dalam"
-          :options="[
-            { value: 'left', label: 'Rata kiri' },
-            { value: 'right', label: 'Rata kanan' },
-          ]"
-          :error="fieldErrors.recipient_alignment || ''"
-        />
-      </fieldset>
-
-      <AppTextarea
-        v-model="form.introductory_text"
-        label="Pembuka (opsional)"
-        :rows="3"
-        :error="fieldErrors.introductory_text || ''"
-      />
-
-      <div v-if="!isEdit && selectedTemplate" class="sev-placeholders" :class="{ 'has-error': Object.keys(fieldErrors).some((key) => key.startsWith('placeholder_values')) }">
-        <p class="sev-field__label">Isian template (bagian isi surat)</p>
-        <p v-if="templateLoading" class="sev-caption" role="status">Memuat isian template…</p>
-        <div class="sev-form__grid">
-          <TextInput
-            v-for="key in selectedTemplate.placeholders ?? []"
-            :key="key"
-            v-model="placeholderValues[key]"
-            :label="placeholderLabel(key)"
-            :placeholder="`Masukkan ${placeholderLabel(key).toLowerCase()}…`"
-          />
-        </div>
-        <p v-if="fieldErrors.placeholder_values" class="sev-field__error" role="alert">{{ fieldErrors.placeholder_values }}</p>
-      </div>
-
-      <AppTextarea
+      <OutgoingDocumentEditor
+        :key="`${form.template_id || 'no-template'}:${selectedVariant || 'default'}`"
         v-model="form.content"
-        :label="templateId && !isEdit ? 'Tambahan isi surat (opsional)' : 'Isi / body surat'"
-        :placeholder="templateId && !isEdit ? 'Tambahan paragraf…' : 'Tulis isi surat…'"
-        :rows="6"
-        :required="!templateId || isEdit"
-        :error="fieldErrors.content || ''"
-      />
-
-      <AppTextarea
-        v-model="form.closing_text"
-        label="Penutup (opsional)"
-        :rows="3"
-        :error="fieldErrors.closing_text || ''"
-      />
-
-      <fieldset class="sev-additional-fields">
-        <legend class="sev-field__label">Informasi internal</legend>
-        <div class="sev-field">
-          <span class="sev-field__label">Nomor agenda internal</span>
-          <p class="sev-doc-number">{{ isEdit ? form.registration_number : numberPreview?.registration_number || '—' }}</p>
-        </div>
-        <AppSelect
-          v-model="form.priority"
-          label="Prioritas"
-          :options="[
-            { value: 'normal', label: 'Biasa' },
-            { value: 'important', label: 'Penting' },
-            { value: 'urgent', label: 'Segera' },
-          ]"
-          :error="fieldErrors.priority || ''"
-        />
-      </fieldset>
-
-      <div class="sev-form__actions">
-        <AppButton variant="secondary" to="/app/surat-keluar">Batal</AppButton>
-        <AppButton type="submit" variant="primary" :loading="saving">
-          {{ isEdit ? 'Simpan perubahan' : 'Simpan sebagai draf' }}
-        </AppButton>
-      </div>
-      </div>
-      <aside class="sev-form-preview" aria-label="Pratinjau surat langsung">
-        <OutgoingLetterSheet
-          :registration-number="isEdit ? form.registration_number : numberPreview?.registration_number"
-          :letter-number="isEdit ? '' : numberPreview?.letter_number"
-          :subject="form.subject"
-          :content="previewContent"
-          :introductory-text="form.introductory_text"
-          :closing-text="form.closing_text"
-          :recipient-name="form.recipient_name"
-          :recipient-position="form.recipient_position"
-          :recipient-institution="form.recipient_institution"
-          :recipient-address="form.recipient_address"
-          :recipient-alignment="form.recipient_alignment"
-          :attachment-note="form.attachment_note"
-        />
-      </aside>
-      </div>
+        :is-sppd="isSppd"
+        :master-header-html="selectedTemplate?.document_header_html || ''"
+        :master-page-setup="selectedTemplate?.document_page_setup || null"
+        :templates="templateOptions"
+        :template-id="form.template_id"
+        :variant-id="selectedVariant"
+        show-ribbon
+        :readonly="!form.template_id || templateLoading || !selectedTemplate"
+        @select-template="selectTemplate"
+      >
+        <template #template-panel>
+          <div class="outgoing-form__metadata" aria-label="Metadata pengarsipan surat">
+            <ClassificationPicker
+              v-model="form.classification_code_id"
+              label="Klasifikasi Arsip"
+              :classifications="classificationCodes"
+              required
+              :error="fieldErrors.classification_code_id || ''"
+            />
+            <TextInput
+              v-model="form.subject"
+              label="Perihal"
+              placeholder="Ringkasan isi surat"
+              required
+              :error="fieldErrors.subject || ''"
+            />
+            <div class="outgoing-form__template-actions">
+              <AppButton
+                type="button"
+                variant="secondary"
+                :loading="downloading"
+                :disabled="!form.template_id || !form.content || templateLoading"
+                @click="downloadWordPreview"
+              >
+                <Download aria-hidden="true" /> Unduh Word (.docx)
+              </AppButton>
+              <AppButton
+                type="button"
+                variant="secondary"
+                :disabled="!form.content"
+                @click="printDocument"
+              >
+                Cetak / PDF
+              </AppButton>
+              <AppButton
+                type="button"
+                variant="secondary"
+                :loading="saving"
+                :disabled="!form.template_id || !form.classification_code_id || !form.subject.trim() || !form.content.trim()"
+                @click="handleSubmit('draft')"
+              >
+                Simpan Draf
+              </AppButton>
+              <AppButton
+                type="button"
+                variant="primary"
+                :loading="saving"
+                :disabled="!form.template_id || !form.classification_code_id || !form.subject.trim() || !form.content.trim()"
+                @click="handleSubmit('submit')"
+              >
+                Ajukan
+              </AppButton>
+              <AppButton
+                v-if="selectedTemplate?.metadata?.word_template_path"
+                type="button"
+                variant="ghost"
+                :disabled="templateLoading"
+                @click="reloadMasterDocument"
+              >
+                Kembalikan Isi Bawaan
+              </AppButton>
+            </div>
+          </div>
+        </template>
+      </OutgoingDocumentEditor>
     </form>
   </div>
 </template>
 
 <style scoped>
-.sev-form { overflow: visible; }
-.sev-outgoing-layout { display: grid; grid-template-columns: minmax(22rem, 0.92fr) minmax(0, 1.08fr); align-items: start; }
-.sev-form__body { min-width: 0; padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-form-preview {
-  position: sticky;
-  top: 5rem;
-  max-height: calc(100svh - 5.5rem);
-  min-width: 0;
-  overflow: auto;
-  padding: var(--space-md);
-  border-left: 1px solid var(--border);
-  background: var(--surface-muted);
+.outgoing-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
-.sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
-.sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
-.sev-alert {
-  margin: 0; padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md); font-size: var(--text-sm);
-  border: 1px solid var(--danger-border); background: var(--danger-soft); color: var(--danger);
+.outgoing-form-page { gap: 0.45rem !important; }
+.outgoing-form-page :deep(.sev-page-header) {
+  padding-bottom: 0.2rem !important;
+  border-bottom: 0 !important;
 }
-.sev-placeholders { display: flex; flex-direction: column; gap: var(--space-xs); }
-.sev-recipient-fields { display: grid; gap: var(--space-sm); padding: var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.sev-recipient-fields legend { padding: 0 var(--space-xs); }
-.sev-field__label { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-primary); margin: 0; }
-.sev-field__error { margin: 0; font-size: var(--text-xs); color: var(--danger); font-weight: var(--font-medium); }
-.sev-form__actions { display: flex; justify-content: flex-end; gap: var(--space-xs); flex-wrap: wrap; }
-@media (max-width: 1100px) {
-  .sev-outgoing-layout { grid-template-columns: 1fr; }
-  .sev-form-preview { position: static; max-height: none; border-left: 0; border-top: 1px solid var(--border); }
+.outgoing-form-page :deep(.sev-breadcrumb ol) { margin-bottom: 0.125rem; }
+.outgoing-form__metadata {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: end;
 }
-@media (max-width: 640px) {
-  .sev-form__grid { grid-template-columns: 1fr; }
-  .sev-form__body { padding: var(--space-md); }
-  .sev-form__actions { display: grid; grid-template-columns: 1fr 1fr; }
-  .sev-form__actions > * { min-width: 0; }
+.outgoing-form__template-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  padding-top: 0.45rem;
+}
+.outgoing-form__template-actions :deep(.sev-btn) {
+  width: 100%;
+  white-space: normal;
+  border-top: 1px solid var(--border);
+}
+.outgoing-form__loading,
+.outgoing-form-loading { color: var(--text-muted); font-size: var(--text-sm); }
+.outgoing-form__error {
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 </style>

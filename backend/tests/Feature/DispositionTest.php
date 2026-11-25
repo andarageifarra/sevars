@@ -353,6 +353,57 @@ class DispositionTest extends TestCase
         $this->deleteJson("/api/v1/dispositions/{$disp2->id}")->assertForbidden();
     }
 
+    public function test_withdrawing_last_unforwarded_disposition_returns_letter_to_verified(): void
+    {
+        $letter = $this->verifiedLetter();
+        Sanctum::actingAs($this->kepala);
+
+        $created = $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+        'to_user_id' => $this->staf->id,
+        'target_unit' => 'kurikulum',
+        'instruction' => 'Proses lebih lanjut',
+        ])->assertCreated();
+        $dispositionId = $created->json('data.id');
+        $this->assertSame(IncomingLetter::STATUS_DISPOSED, $letter->fresh()->status);
+
+        $this->deleteJson("/api/v1/dispositions/{$dispositionId}")->assertOk();
+
+        $this->assertDatabaseMissing('dispositions', ['id' => $dispositionId]);
+        $this->assertSame(IncomingLetter::STATUS_VERIFIED, $letter->fresh()->status);
+    }
+
+    public function test_withdrawing_last_open_disposition_completes_letter_when_others_are_done(): void
+    {
+        $letter = $this->verifiedLetter();
+        Sanctum::actingAs($this->kepala);
+
+        $created = $this->postJson("/api/v1/incoming-letters/{$letter->id}/dispositions", [
+            'assignments' => [
+                ['target_unit' => 'kurikulum', 'to_user_id' => $this->staf->id],
+                ['target_unit' => 'kesiswaan', 'to_user_id' => $this->kepalaTu->id],
+            ],
+            'instructions' => ['Proses lebih lanjut'],
+        ])->assertCreated();
+        $firstId = $created->json('items.0.id');
+        $secondId = $created->json('items.1.id');
+
+        Sanctum::actingAs($this->kepalaTu);
+        $this->postJson("/api/v1/dispositions/{$firstId}/forward")->assertOk();
+        Sanctum::actingAs($this->staf);
+        $this->patchJson("/api/v1/dispositions/{$firstId}/respond", [
+            'status' => Disposition::STATUS_IN_PROGRESS,
+        ])->assertOk();
+        $this->patchJson("/api/v1/dispositions/{$firstId}/respond", [
+            'status' => Disposition::STATUS_COMPLETED,
+            'note' => 'Tindak lanjut selesai.',
+        ])->assertOk();
+
+        Sanctum::actingAs($this->kepala);
+        $this->deleteJson("/api/v1/dispositions/{$secondId}")->assertOk();
+
+        $this->assertSame(IncomingLetter::STATUS_COMPLETED, $letter->fresh()->status);
+    }
+
     public function test_deadline_is_returned_with_real_status(): void
     {
         $letter = $this->verifiedLetter();

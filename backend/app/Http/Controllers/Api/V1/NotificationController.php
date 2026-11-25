@@ -11,11 +11,14 @@ class NotificationController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
         $query = UserNotification::query()
             ->where('user_id', $request->user()->id)
             ->orderByDesc('id');
 
-        $notifications = $query->paginate(20);
+        $notifications = $query->paginate($validated['per_page'] ?? 20);
 
         return response()->json([
             'data' => collect($notifications->items())->map(fn (UserNotification $notification) => $this->payload($notification)),

@@ -32,9 +32,9 @@ function stateOf(i) {
 const ariaLabel = computed(() => {
   const total = normalized.value.length
   if (!total) return props.label
-  if (props.active < 0) return `${props.label} — ringkasan ${total} tahap`
-  if (allDone.value) return `${props.label} — selesai, ${total} dari ${total} tahap`
-  return `${props.label} — tahap ${props.active + 1} dari ${total}`
+  if (props.active < 0) return `${props.label}, ringkasan ${total} tahap`
+  if (allDone.value) return `${props.label}, selesai, ${total} dari ${total} tahap`
+  return `${props.label}, tahap ${props.active + 1} dari ${total}`
 })
 </script>
 
@@ -246,8 +246,16 @@ const ariaLabel = computed(() => {
 .sev-trail--compact .sev-trail__stop::before { top: 0.675rem; border-top-width: 1px; }
 .sev-trail--compact .sev-trail__label { font-size: 0.58rem; letter-spacing: 0.08em; }
 .sev-trail--compact .sev-trail__now { display: none; }
+.sev-trail--compact .sev-trail__label { overflow-wrap: normal; }
 .sev-trail--compact .sev-trail__stop {
   gap: var(--space-2xs);
+}
+.sev-trail--compact:not(.sev-trail--vertical) .sev-trail__stop:last-child {
+  flex: 0 1 3.75rem;
+  min-width: 3.75rem;
+}
+.sev-trail--compact:not(.sev-trail--vertical) .sev-trail__stop:last-child .sev-trail__label {
+  white-space: nowrap;
 }
 .sev-trail--compact.sev-trail--vertical .sev-trail__stop {
   padding-bottom: var(--space-sm);

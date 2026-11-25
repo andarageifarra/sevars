@@ -82,6 +82,31 @@ class OutgoingLetterTest extends TestCase
         ]);
     }
 
+    public function test_kepala_can_view_master_header_on_outgoing_letter_without_template_access(): void
+    {
+        $template = LetterTemplate::factory()->create([
+            'metadata' => [
+                'official_template_key' => 'surat-edaran',
+                'word_template_path' => 'templates/word/Format Edaran.docx',
+            ],
+        ]);
+        $letter = OutgoingLetter::factory()->create([
+            'template_id' => $template->id,
+            'template_key' => 'surat-edaran',
+            'status' => OutgoingLetter::STATUS_REVIEWED,
+            'content' => '<p>Isi surat.</p>',
+        ]);
+
+        Sanctum::actingAs($this->kepala);
+
+        $this->getJson("/api/v1/outgoing-letters/{$letter->id}")
+            ->assertOk()
+            ->assertJsonPath('data.template.id', $template->id)
+            ->assertJsonPath('data.document_header_html', fn (string $html): bool => str_contains($html, 'PEMERINTAH DAERAH PROVINSI JAWA BARAT'));
+
+        $this->getJson("/api/v1/letter-templates/{$template->id}")->assertForbidden();
+    }
+
     public function test_draft_preserves_introductory_and_closing_text_sections(): void
     {
         Sanctum::actingAs($this->staf);
@@ -120,6 +145,61 @@ class OutgoingLetterTest extends TestCase
         $response->assertJsonPath('data.content', 'Menugaskan Budi pada 12 Januari 2026.');
         $response->assertJsonPath('data.template.id', $template->id);
         $response->assertJsonPath('data.template_name', $template->name);
+    }
+
+    public function test_html_document_content_is_sanitized_and_preserved(): void
+    {
+        $template = $this->template();
+        Sanctum::actingAs($this->staf);
+
+        $response = $this->postJson('/api/v1/outgoing-letters', [
+            'classification_code_id' => $this->classificationCode()->id,
+            'subject' => 'Surat aman',
+            'template_id' => $template->id,
+            'content' => '<p onclick="alert(1)">Isi langsung<script>alert(2)</script></p>',
+        ])->assertCreated();
+
+        $content = $response->json('data.content');
+        $this->assertStringContainsString('Isi langsung', $content);
+        $this->assertStringNotContainsString('onclick', $content);
+        $this->assertStringNotContainsString('<script', $content);
+    }
+
+    public function test_word_preview_endpoint_exports_edited_content_over_the_selected_master(): void
+    {
+        $template = $this->template();
+        $template->forceFill([
+            'metadata' => [
+                'official_template_key' => 'surat-edaran',
+                'word_template_path' => 'templates/word/Format Edaran.docx',
+            ],
+        ])->save();
+        Sanctum::actingAs($this->staf);
+
+        $response = $this->post('/api/v1/outgoing-letters/word-preview', [
+            'template_id' => $template->id,
+            'classification_code_id' => $this->classificationCode()->id,
+            'subject' => 'Pratinjau Word',
+            'content' => '<p>Konten pratinjau langsung.</p>',
+        ]);
+        $response->assertOk()
+            ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+        $document = $response->streamedContent();
+        $this->assertStringStartsWith('PK', $document);
+        $path = tempnam(sys_get_temp_dir(), 'sevars-preview-api-');
+        $this->assertNotFalse($path);
+        file_put_contents($path, $document);
+        try {
+            $zip = new \ZipArchive;
+            $this->assertTrue($zip->open($path));
+            $xml = (string) $zip->getFromName('word/document.xml');
+            $this->assertStringContainsString('Konten pratinjau langsung.', $xml);
+            $this->assertStringContainsString('Menunggu persetujuan Kepala Sekolah', $xml);
+            $zip->close();
+        } finally {
+            unlink($path);
+        }
     }
 
     public function test_template_draft_saves_template_fields_and_additional_content_separately_and_in_order(): void

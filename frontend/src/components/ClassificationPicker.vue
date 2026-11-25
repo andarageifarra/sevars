@@ -41,7 +41,7 @@ const maxDepth = computed(() => {
 })
 
 const levels = computed(() => Array.from({ length: maxDepth.value }, (_, index) => {
-  if (index === 0) return { label: 'Kategori / pokok masalah', options: roots.value }
+  if (index === 0) return { label: 'Kategori atau pokok masalah', options: roots.value }
   const parentId = selectedIds.value[index - 1]
   const children = parentId
     ? props.classifications.filter((item) => String(item.parent_id) === String(parentId))
@@ -50,7 +50,7 @@ const levels = computed(() => Array.from({ length: maxDepth.value }, (_, index) 
     label: index === 1 ? 'Klasifikasi' : index === 2 ? 'Subklasifikasi' : `Subklasifikasi tingkat ${index - 1}`,
     options: children.map((item) => ({
       value: String(item.id),
-      label: `${item.code} — ${item.title}${item.is_active === false ? ' (nonaktif)' : ''}`,
+      label: `${item.code}: ${item.title}${item.is_active === false ? ' (nonaktif)' : ''}`,
     })),
   }
 }))
@@ -59,7 +59,7 @@ const roots = computed(() => props.classifications
   .filter((item) => item.parent_id === null || item.parent_id === undefined)
   .map((item) => ({
     value: String(item.id),
-    label: `${item.code} — ${item.title}${item.is_active === false ? ' (nonaktif)' : ''}`,
+    label: `${item.code}: ${item.title}${item.is_active === false ? ' (nonaktif)' : ''}`,
   })))
 
 watch(

@@ -67,8 +67,8 @@ const isArchFiltering = computed(() =>
 const archEmptyTitle = computed(() => (isArchFiltering.value ? 'Tidak ada arsip yang sesuai' : 'Belum ada arsip'))
 const archEmptyDescription = computed(() => (
   isArchFiltering.value
-    ? 'Tidak ada hasil — ubah filter.'
-    : 'Surat yang diarsipkan tercatat di sini sesuai fase retensinya.'
+    ? 'Tidak ada hasil. Ubah filter.'
+    : 'Belum ada surat yang diarsipkan.'
 ))
 
 async function fetchArchives(page = 1) {
@@ -112,7 +112,7 @@ const classificationOptions = computed(() => {
       visited.add(code.id)
       options.push({
         value: String(code.id),
-        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code} — ${code.title}${code.is_active === false ? ' (nonaktif)' : ''}`,
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${code.code}: ${code.title}${code.is_active === false ? ' (nonaktif)' : ''}`,
       })
       appendChildren(code.id, depth + 1)
     }
@@ -145,7 +145,7 @@ async function fetchMasterOptions() {
   try {
     classifications.value = await listAllClassifications()
   } catch (error) {
-    toast.error(`Gagal memuat kategori / klasifikasi: ${toApiError(error).message}`)
+    toast.error(`Gagal memuat kategori dan klasifikasi: ${toApiError(error).message}`)
   }
 }
 
@@ -186,14 +186,14 @@ async function saveClassification() {
         parent_id: codeEditor.value.form.parent_id || null,
         is_active: codeEditor.value.form.is_active === true || codeEditor.value.form.is_active === 'true',
       })
-      toast.success('Kategori / klasifikasi diperbarui.')
+      toast.success('Kategori dan klasifikasi diperbarui.')
     } else {
       await createClassification({
         ...codeEditor.value.form,
         parent_id: codeEditor.value.form.parent_id || null,
         is_active: codeEditor.value.form.is_active === true || codeEditor.value.form.is_active === 'true',
       })
-      toast.success('Kategori / klasifikasi dibuat.')
+      toast.success('Kategori dan klasifikasi dibuat.')
     }
     codeEditor.value.open = false
     fetchClassifications()
@@ -213,7 +213,7 @@ async function handleDeleteClassification() {
   codeDelete.value.loading = true
   try {
     await deleteClassification(target.id)
-    toast.success('Kategori / klasifikasi dihapus. Arsip terkait tetap tersimpan.')
+    toast.success('Kategori dan klasifikasi dihapus. Arsip terkait tetap tersimpan.')
     codeDelete.value = { open: false, target: null, loading: false }
     fetchClassifications()
     fetchMasterOptions()
@@ -307,7 +307,7 @@ onMounted(() => {
   <div class="sev-page">
     <div class="sev-archive__intro">
       <div>
-        <h1 class="sev-page-title">Arsip surat</h1>
+        <h1 class="sev-page-title sev-visually-hidden">Arsip surat</h1>
         <p class="sev-caption">Telusuri surat dan kelola klasifikasi serta retensi.</p>
       </div>
     </div>
@@ -319,7 +319,7 @@ onMounted(() => {
         { value: 'surat', label: 'Surat' },
         ...(canManageMasters
           ? [
-            { value: 'klasifikasi', label: 'Kategori & klasifikasi' },
+            { value: 'klasifikasi', label: 'Kategori dan klasifikasi' },
             { value: 'retensi', label: 'Retensi' },
           ]
           : []),
@@ -354,9 +354,9 @@ onMounted(() => {
         />
         <AppSelect
           v-model="archClassification"
-          label="Filter kategori / klasifikasi"
+          label="Filter kategori dan klasifikasi"
           hide-label
-          placeholder="Semua kategori / klasifikasi"
+          placeholder="Semua kategori dan klasifikasi"
           :options="classificationOptions"
         />
       </div>
@@ -388,7 +388,7 @@ onMounted(() => {
               <strong>{{ row.letter?.subject }}</strong>
               <small>
                 {{ ARCHIVE_TYPE[row.type]?.label ?? row.type }} ·
-                {{ row.classification ? `${row.classification.code} — ${row.classification.title}` : row.category?.name ?? 'Belum diklasifikasikan' }}
+                {{ row.classification ? `${row.classification.code}: ${row.classification.title}` : row.category?.name ?? 'Belum diklasifikasikan' }}
                 <template v-if="row.classification && row.category"> · Kategori lama: {{ row.category.name }}</template>
               </small>
             </span>
@@ -439,7 +439,7 @@ onMounted(() => {
       <div class="sev-toolbar sev-toolbar--split">
         <SearchInput v-model="codeSearch" placeholder="Cari kode atau judul…" @search="fetchClassifications" />
         <AppButton variant="primary" @click="codeEditor = { open: true, id: null, form: { parent_id: '', code: '', title: '', description: '', is_active: 'true' }, errors: {}, saving: false }">
-          Tambah kategori / klasifikasi
+          Tambah kategori dan klasifikasi
         </AppButton>
       </div>
 
@@ -455,7 +455,7 @@ onMounted(() => {
         v-else
         :columns="[
           { key: 'code', label: 'Kode' },
-          { key: 'title', label: 'Pohon kategori / klasifikasi' },
+          { key: 'title', label: 'Hierarki kategori dan klasifikasi' },
           { key: 'node_type', label: 'Jenis' },
           { key: 'is_active', label: 'Status', align: 'center' },
           { key: 'archives_count', label: 'Arsip', align: 'center' },
@@ -478,7 +478,7 @@ onMounted(() => {
           <MobileDataCard
             v-for="row in cardRows"
             :key="row.id"
-            :title="`${row.code} — ${row.title}`"
+            :title="`${row.code}: ${row.title}`"
             :fields="[
               { key: 'status', label: 'Status', value: row.is_active ? 'Aktif' : 'Nonaktif' },
               { key: 'count', label: 'Arsip', value: String(row.archives_count ?? 0) },
@@ -492,19 +492,19 @@ onMounted(() => {
         </template>
       </DataTable>
 
-      <BaseModal :open="codeEditor.open" :title="codeEditor.id ? 'Ubah kategori / klasifikasi' : 'Tambah kategori / klasifikasi'" @close="codeEditor.open = false">
+      <BaseModal :open="codeEditor.open" :title="codeEditor.id ? 'Ubah kategori dan klasifikasi' : 'Tambah kategori dan klasifikasi'" @close="codeEditor.open = false">
         <form class="sev-modal-form" @submit.prevent="saveClassification">
           <AppSelect
             v-model="codeEditor.form.parent_id"
-            label="Induk kategori / klasifikasi"
+            label="Induk kategori dan klasifikasi"
             :options="[
-              { value: '', label: 'Kategori / pokok masalah utama' },
+              { value: '', label: 'Kategori atau pokok masalah utama' },
               ...classificationOptions.filter((item) => Number(item.value) !== codeEditor.id),
             ]"
             :error="fieldError(codeEditor.errors, 'parent_id')"
           />
-          <TextInput v-model="codeEditor.form.code" label="Kode klasifikasi" placeholder="mis. 000.08" required :error="fieldError(codeEditor.errors, 'code')" />
-          <TextInput v-model="codeEditor.form.title" label="Nama pokok masalah / klasifikasi" required :error="fieldError(codeEditor.errors, 'title')" />
+          <TextInput v-model="codeEditor.form.code" label="Kode klasifikasi" placeholder="Masukkan kode sesuai daftar klasifikasi" required :error="fieldError(codeEditor.errors, 'code')" />
+          <TextInput v-model="codeEditor.form.title" label="Pokok masalah atau klasifikasi" required :error="fieldError(codeEditor.errors, 'title')" />
           <AppSelect
             v-model="codeEditor.form.is_active"
             label="Status klasifikasi"
@@ -554,14 +554,14 @@ onMounted(() => {
         v-else
         :columns="[
           { key: 'name', label: 'Jadwal' },
-          { key: 'schedule', label: 'Aktif / Inaktif' },
+          { key: 'schedule', label: 'Masa aktif dan inaktif' },
           { key: 'status', label: 'Status', align: 'center' },
         ]"
         :rows="retRows"
         empty-title="Belum ada jadwal retensi"
         empty-description="Jadwal menentukan fase aktif, inaktif, dan kedaluwarsa arsip."
       >
-        <template #cell-schedule="{ row }">{{ row.active_years }} th / {{ row.inactive_years }} th</template>
+        <template #cell-schedule="{ row }">{{ row.active_years }} tahun aktif dan {{ row.inactive_years }} tahun inaktif</template>
         <template #cell-status="{ row }">
           <StatusBadge :tone="row.status === 'active' ? 'success' : 'neutral'">
             {{ row.status === 'active' ? 'Aktif' : 'Nonaktif' }}
@@ -579,7 +579,7 @@ onMounted(() => {
             :key="row.id"
             :title="row.name"
             :fields="[
-              { key: 'schedule', label: 'Jadwal', value: `${row.active_years} th aktif / ${row.inactive_years} th inaktif` },
+              { key: 'schedule', label: 'Jadwal', value: `${row.active_years} tahun aktif dan ${row.inactive_years} tahun inaktif` },
               { key: 'status', label: 'Status', value: row.status === 'active' ? 'Aktif' : 'Nonaktif' },
             ]"
           >
@@ -596,8 +596,8 @@ onMounted(() => {
           <TextInput v-model="retEditor.form.name" label="Nama jadwal" required :error="fieldError(retEditor.errors, 'name')" />
           <AppSelect
             v-model="retEditor.form.classification_code_id"
-            label="Kategori / klasifikasi (opsional)"
-            :options="[{ value: '', label: 'Tanpa kategori / klasifikasi' }, ...classificationOptions]"
+            label="Kategori dan klasifikasi (opsional)"
+            :options="[{ value: '', label: 'Tanpa kategori dan klasifikasi' }, ...classificationOptions]"
             :error="fieldError(retEditor.errors, 'classification_code_id')"
           />
           <div class="sev-form__grid">

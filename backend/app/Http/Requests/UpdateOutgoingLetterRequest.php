@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -30,6 +31,12 @@ class UpdateOutgoingLetterRequest extends FormRequest
         return [
             'classification_code_id' => ['sometimes', 'required', 'integer', 'exists:classification_codes,id'],
             'security_classification' => ['sometimes', 'string', Rule::in(['B', 'T', 'R', 'SR'])],
+            'template_id' => [
+                'sometimes',
+                'required',
+                'integer',
+                Rule::exists('letter_templates', 'id')->where('status', LetterTemplate::STATUS_ACTIVE),
+            ],
             'subject' => ['sometimes', 'string', 'max:255'],
             'content' => ['sometimes', 'string', 'max:100000'],
             'introductory_text' => ['sometimes', 'nullable', 'string', 'max:10000'],

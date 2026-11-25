@@ -39,19 +39,15 @@ const isFiltering = computed(() => search.value.trim() !== '' || status.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat yang sesuai' : 'Belum ada surat masuk'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil — ubah filter.'
-    : 'Surat yang dicatat Staf TU akan terdaftar di sini.'
+    ? 'Tidak ada hasil. Ubah filter.'
+    : 'Belum ada surat masuk yang dicatat.'
 ))
 
 const columns = [
-  { key: 'agenda_sequence', label: 'No.' },
   { key: 'sender', label: 'Pengirim' },
-  { key: 'letter_number', label: 'Nomor Surat' },
-  { key: 'letter_date', label: 'Tgl. Surat' },
-  { key: 'received_date', label: 'Tgl. diterima' },
-  { key: 'registration_number', label: 'No. Agenda' },
-  { key: 'letter_nature', label: 'Ket.' },
-  { key: 'subject', label: 'Perihal' },
+  { key: 'subject', label: 'Perihal dan nomor surat' },
+  { key: 'dates', label: 'Tanggal' },
+  { key: 'letter_nature', label: 'Sifat' },
   { key: 'status', label: 'Status', align: 'center' },
 ]
 
@@ -120,6 +116,7 @@ onMounted(() => fetchLetters(1))
   <div class="sev-page sev-inbox">
     <PageHeader
       title="Surat Masuk"
+      hide-title
     >
       <template v-if="canManage" #actions>
         <AppButton class="sev-mobile-create" variant="primary" to="/app/surat-masuk/baru">
@@ -150,9 +147,10 @@ onMounted(() => fetchLetters(1))
         hide-label
         placeholder="Semua sifat"
         :options="[
-          { value: 'very_urgent', label: 'SS — Sangat segera' },
-          { value: 'urgent', label: 'S — Segera' },
-          { value: 'confidential', label: 'R — Rahasia' },
+          { value: 'normal', label: 'Biasa' },
+          { value: 'very_urgent', label: 'Sangat segera (SS)' },
+          { value: 'urgent', label: 'Segera (S)' },
+          { value: 'confidential', label: 'Rahasia (R)' },
         ]"
       />
     </div>
@@ -177,18 +175,19 @@ onMounted(() => fetchLetters(1))
         :empty-title="emptyTitle"
         :empty-description="emptyDescription"
       >
-        <template #cell-letter_number="{ row }">
-          <span class="sev-doc-number">{{ row.letter_number }}</span>
-        </template>
-        <template #cell-agenda_sequence="{ row }">{{ row.agenda_sequence ?? '—' }}</template>
         <template #cell-sender="{ row }">{{ row.sender }}</template>
-        <template #cell-registration_number="{ row }"><span class="sev-doc-number">{{ row.registration_number }}</span></template>
         <template #cell-letter_nature="{ row }">{{ LETTER_NATURE[row.letter_nature] ?? '—' }}</template>
-        <template #cell-letter_date="{ row }">{{ formatDateId(row.letter_date) }}</template>
-        <template #cell-received_date="{ row }">{{ formatDateId(row.received_date) }}</template>
         <template #cell-subject="{ row }">
           <span class="sev-idx-subject">
             <strong>{{ row.subject }}</strong>
+            <small class="sev-idx-subject__meta">{{ row.letter_number || 'Nomor surat tidak dicantumkan' }}</small>
+            <small class="sev-idx-subject__meta">Agenda: {{ row.registration_number }}</small>
+          </span>
+        </template>
+        <template #cell-dates="{ row }">
+          <span class="sev-idx-dates">
+            <small>Surat {{ formatDateId(row.letter_date) }}</small>
+            <small>Diterima {{ formatDateId(row.received_date) }}</small>
           </span>
         </template>
         <template #cell-status="{ row }">
@@ -284,6 +283,9 @@ onMounted(() => fetchLetters(1))
   font-size: var(--text-sm); font-weight: var(--font-bold); letter-spacing: -0.01em;
   color: var(--text-primary); overflow-wrap: anywhere; line-height: var(--leading-snug);
 }
+.sev-idx-subject__meta { color: var(--text-muted); font-size: var(--text-xs); }
+.sev-idx-dates { display: flex; flex-direction: column; gap: 0.125rem; white-space: nowrap; }
+.sev-idx-dates small { color: var(--text-secondary); font-size: var(--text-xs); }
 .sev-idx-sender {
   font-size: var(--text-xs); color: var(--text-secondary); font-weight: var(--font-medium);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem;

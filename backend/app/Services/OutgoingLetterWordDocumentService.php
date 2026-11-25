@@ -8,16 +8,25 @@ use BaconQrCode\Encoder\Encoder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use PhpOffice\PhpWord\Element\Section;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Shared\Html;
 use PhpOffice\PhpWord\SimpleType\Jc;
 use RuntimeException;
 use ZipArchive;
 
 class OutgoingLetterWordDocumentService
 {
+    public function __construct(
+        private readonly OutgoingLetterMasterTemplateService $masterTemplates,
+        private readonly OutgoingLetterMasterPackageService $masterPackages
+    ) {}
+
     public function generate(OutgoingLetter $letter): string
     {
+        $templateKey = $this->masterTemplateKey($letter);
+
         if ($letter->exists) {
             $letter->loadMissing(['signer', 'qrVerification']);
         } else {
@@ -27,117 +36,143 @@ class OutgoingLetterWordDocumentService
         $word = new PhpWord;
         $word->setDefaultFontName('Bookman Old Style');
         $word->setDefaultFontSize(12);
+        $isMaster = $templateKey !== null;
+        $isSppd = $templateKey === 'surat-perjalanan-dinas';
+        $isDocumentHtml = preg_match('/<\s*(?:p|br|div|table|ol|ul|h[1-6])\b/i', (string) $letter->content) === 1;
+        if ($isSppd && $letter->exists && $letter->signer === null) {
+            throw new RuntimeException('Data pejabat penandatangan SPPD tidak ditemukan.');
+        }
         $letterheadSealPath = public_path('logo_pemprov_jabar.png');
         if (! is_file($letterheadSealPath)) {
             throw new RuntimeException('Lambang resmi Provinsi Jawa Barat untuk kop surat tidak ditemukan.');
         }
         $section = $word->addSection([
-            'pageSizeW' => 12189,
-            'pageSizeH' => 18709,
-            'marginTop' => 3402,
-            'marginBottom' => 1701,
-            'marginLeft' => 1701,
-            'marginRight' => 1134,
+            'pageSizeW' => $isSppd ? 18711 : 12189,
+            'pageSizeH' => $isSppd ? 12191 : 18709,
+            'orientation' => $isSppd ? 'landscape' : 'portrait',
+            'marginTop' => $isSppd ? 567 : 3402,
+            'marginBottom' => $isSppd ? 567 : 1701,
+            'marginLeft' => $isSppd ? 397 : 1701,
+            'marginRight' => $isSppd ? 397 : 1134,
         ]);
-        $section->addFooter()
-            ->addText('…', ['name' => 'Bookman Old Style', 'size' => 12], ['alignment' => Jc::END]);
+        if (! $isMaster) {
+            $section->addFooter()
+                ->addText('…', ['name' => 'Bookman Old Style', 'size' => 12], ['alignment' => Jc::END]);
 
-        $header = $section->addHeader();
-        $letterhead = $header->addTable([
-            'alignment' => 'center',
-            'borderSize' => 0,
-            'borderColor' => 'FFFFFF',
-            'cellMargin' => 0,
-            'width' => 9354,
-        ]);
-        $letterhead->addRow();
-        $letterhead->addCell(1595, ['valign' => 'center', 'borderSize' => 0])->addImage($letterheadSealPath, [
-            'width' => 111,
-            'height' => 149,
-            'alignment' => Jc::CENTER,
-        ]);
-        $school = $letterhead->addCell(6164, ['valign' => 'center', 'borderSize' => 0]);
-        foreach ([
-            ['PEMERINTAH DAERAH PROVINSI JAWA BARAT', ['name' => 'Tahoma', 'size' => 11]],
-            ['DINAS PENDIDIKAN', ['name' => 'Tahoma', 'size' => 11]],
-            ['CABANG DINAS PENDIDIKAN WILAYAH VII', ['name' => 'Tahoma', 'size' => 11]],
-            ['SMK NEGERI 11 BANDUNG', ['name' => 'Tahoma', 'size' => 17, 'bold' => true]],
-            ['Bisnis dan Manajemen - Teknologi Informasi - Seni dan Ekonomi Kreatif', ['name' => 'Century Gothic', 'size' => 9, 'bold' => true]],
-            ['Jl. Budi Cilember – Cicendo – Sukaraja Bandung 4017   http://smkn11bdg.sch.id', ['name' => 'Century Gothic', 'size' => 8]],
-            ['E-mail: official@smkn11bdg.sch.id   NPSN: 20219175   NSS: 34.1.02.60.03.00', ['name' => 'Century Gothic', 'size' => 8]],
-        ] as [$line, $font]) {
-            $school->addText($line, $font, ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
-        }
-        $letterhead->addCell(1595, ['borderSize' => 0]);
-        $rule = $header->addTable([
-            'alignment' => 'center',
-            'borderSize' => 0,
-            'borderColor' => 'FFFFFF',
-            'cellMargin' => 0,
-            'width' => 9354,
-        ]);
-        $rule->addRow(160, ['exactHeight' => true]);
-        $rule->addCell(9354, [
-            'borderTopSize' => 6,
-            'borderTopColor' => '17212B',
-            'borderBottomSize' => 12,
-            'borderBottomColor' => '17212B',
-        ])->addText(' ', [], ['spaceAfter' => 0]);
-        $section->addTextBreak(1);
-        $section->addText(
-            Carbon::parse($letter->issued_at)->locale('id')->translatedFormat('d F Y'),
-            [],
-            ['alignment' => Jc::END, 'spaceAfter' => 8]
-        );
-        $alignment = $letter->recipient_alignment === 'right' ? Jc::END : Jc::START;
-        foreach ([
-            'Nomor' => $letter->letter_number,
-            'Lampiran' => $letter->attachment_note ?: '-',
-            'Perihal' => $letter->subject,
-        ] as $label => $value) {
-            $line = $section->addTextRun(['spaceAfter' => 0]);
-            $line->addText($label, ['bold' => true]);
-            $line->addText(' : '.(string) $value);
-        }
-        $section->addTextBreak(1);
-        if ($letter->recipient_name && $letter->recipient_position) {
-            $section->addText('Yth. '.$letter->recipient_name, [], ['alignment' => $alignment]);
-            $section->addText($letter->recipient_position, [], ['alignment' => $alignment]);
-        }
-        if ($letter->recipient_institution) {
-            $section->addText($letter->recipient_institution, [], ['alignment' => $alignment]);
-        }
-        if ($letter->recipient_address) {
-            foreach (preg_split('/\R/', $letter->recipient_address) ?: [] as $line) {
-                $section->addText($line, [], ['alignment' => $alignment]);
+            $header = $section->addHeader();
+            $letterheadWidth = $isSppd ? 17917 : 9354;
+            $logoCellWidth = 1595;
+            $schoolCellWidth = $letterheadWidth - ($logoCellWidth * 2);
+            $letterhead = $header->addTable([
+                'alignment' => 'center',
+                'borderSize' => 0,
+                'borderColor' => 'FFFFFF',
+                'cellMargin' => 0,
+                'width' => $letterheadWidth,
+            ]);
+            $letterhead->addRow();
+            $letterhead->addCell(1595, ['valign' => 'center', 'borderSize' => 0])->addImage($letterheadSealPath, [
+                'width' => 111,
+                'height' => 149,
+                'alignment' => Jc::CENTER,
+            ]);
+            $school = $letterhead->addCell($schoolCellWidth, ['valign' => 'center', 'borderSize' => 0]);
+            foreach ([
+                ['PEMERINTAH DAERAH PROVINSI JAWA BARAT', ['name' => 'Tahoma', 'size' => 11]],
+                ['DINAS PENDIDIKAN', ['name' => 'Tahoma', 'size' => 11]],
+                ['CABANG DINAS PENDIDIKAN WILAYAH VII', ['name' => 'Tahoma', 'size' => 11]],
+                ['SMK NEGERI 11 BANDUNG', ['name' => 'Tahoma', 'size' => 17, 'bold' => true]],
+                ['Jl. Budi Cilember, Sukaraja, Cicendo, Bandung 40175', ['name' => 'Century Gothic', 'size' => 8]],
+                ['Telepon: 022-6652442, E-mail: smkn11bdg@gmail.com', ['name' => 'Century Gothic', 'size' => 8]],
+                ['NPSN: 20219175, NSS: 341026003001, www.smkn11bdg.sch.id', ['name' => 'Century Gothic', 'size' => 8]],
+            ] as [$line, $font]) {
+                $school->addText($line, $font, ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
             }
+            $letterhead->addCell($logoCellWidth, ['borderSize' => 0]);
+            $rule = $header->addTable([
+                'alignment' => 'center',
+                'borderSize' => 0,
+                'borderColor' => 'FFFFFF',
+                'cellMargin' => 0,
+                'width' => $letterheadWidth,
+            ]);
+            $rule->addRow(160, ['exactHeight' => true]);
+            $rule->addCell($letterheadWidth, [
+                'borderTopSize' => 6,
+                'borderTopColor' => '17212B',
+                'borderBottomSize' => 12,
+                'borderBottomColor' => '17212B',
+            ])->addText(' ', [], ['spaceAfter' => 0]);
         }
-        if ($letter->recipient_name || $letter->recipient_position || $letter->recipient_institution || $letter->recipient_address) {
-            $section->addTextBreak(1);
-        }
-        $introductoryLines = OutgoingLetterTextFormatter::lines($letter->introductory_text);
-        if ($introductoryLines !== []) {
-            foreach ($introductoryLines as $line) {
+        if ($isDocumentHtml) {
+            Html::addHtml($section, $this->xhtmlForWord((string) $letter->content), false, false);
+        } elseif ($isSppd) {
+            $issuedDate = Carbon::parse($letter->issued_at)->locale('id')->translatedFormat('d F Y');
+            $section->addText('SURAT PERJALANAN DINAS (SPD)', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER, 'spaceAfter' => 4]);
+            $section->addText('Nomor : '.$letter->letter_number, [], ['alignment' => Jc::CENTER, 'spaceAfter' => 6]);
+            $this->addSppdMainTable($section, $letter);
+            foreach (OutgoingLetterTextFormatter::lines($letter->content) as $line) {
                 $section->addText($line === '' ? ' ' : $line, [], ['spaceAfter' => 2]);
             }
+            $section->addText('Dikeluarkan di : Kota Bandung', [], ['alignment' => Jc::END, 'spaceBefore' => 4, 'spaceAfter' => 0]);
+            $section->addText('Tanggal : '.$issuedDate, [], ['alignment' => Jc::END, 'spaceAfter' => 4]);
+        } else {
             $section->addTextBreak(1);
-        }
-        foreach (OutgoingLetterTextFormatter::lines($letter->content) as $line) {
-            $section->addText($line === '' ? ' ' : $line, [], ['spaceAfter' => 2]);
-        }
-        $closingLines = OutgoingLetterTextFormatter::lines($letter->closing_text);
-        if ($closingLines !== []) {
+            $section->addText(
+                Carbon::parse($letter->issued_at)->locale('id')->translatedFormat('d F Y'),
+                [],
+                ['alignment' => Jc::END, 'spaceAfter' => 8]
+            );
+            $alignment = $letter->recipient_alignment === 'right' ? Jc::END : Jc::START;
+            foreach ([
+                'Nomor' => $letter->letter_number,
+                'Lampiran' => $letter->attachment_note ?: 'Tidak ada',
+                'Perihal' => $letter->subject,
+            ] as $label => $value) {
+                $line = $section->addTextRun(['spaceAfter' => 0]);
+                $line->addText($label, ['bold' => true]);
+                $line->addText(' : '.(string) $value);
+            }
             $section->addTextBreak(1);
-            foreach ($closingLines as $line) {
+            if ($letter->recipient_name && $letter->recipient_position) {
+                $section->addText('Yth. '.$letter->recipient_name, [], ['alignment' => $alignment]);
+                $section->addText($letter->recipient_position, [], ['alignment' => $alignment]);
+            }
+            if ($letter->recipient_institution) {
+                $section->addText($letter->recipient_institution, [], ['alignment' => $alignment]);
+            }
+            if ($letter->recipient_address) {
+                foreach (preg_split('/\R/', $letter->recipient_address) ?: [] as $line) {
+                    $section->addText($line, [], ['alignment' => $alignment]);
+                }
+            }
+            if ($letter->recipient_name || $letter->recipient_position || $letter->recipient_institution || $letter->recipient_address) {
+                $section->addTextBreak(1);
+            }
+            $introductoryLines = OutgoingLetterTextFormatter::lines($letter->introductory_text);
+            if ($introductoryLines !== []) {
+                foreach ($introductoryLines as $line) {
+                    $section->addText($line === '' ? ' ' : $line, [], ['spaceAfter' => 2]);
+                }
+                $section->addTextBreak(1);
+            }
+            foreach (OutgoingLetterTextFormatter::lines($letter->content) as $line) {
                 $section->addText($line === '' ? ' ' : $line, [], ['spaceAfter' => 2]);
             }
-        }
+            $closingLines = OutgoingLetterTextFormatter::lines($letter->closing_text);
+            if ($closingLines !== []) {
+                $section->addTextBreak(1);
+                foreach ($closingLines as $line) {
+                    $section->addText($line === '' ? ' ' : $line, [], ['spaceAfter' => 2]);
+                }
+            }
 
-        $section->addTextBreak(2);
+            $section->addTextBreak(2);
+        }
         $signatureTemporaryPath = null;
         $qrTemporaryPath = null;
         try {
-            if ($letter->signer?->signatureImageBytes() !== null) {
+            if ($letter->signature_type !== 'wet' && $letter->signer?->signatureImageBytes() !== null) {
                 $signatureTemporaryPath = tempnam(sys_get_temp_dir(), 'sevars-signature-');
                 if ($signatureTemporaryPath === false) {
                     throw new RuntimeException('Berkas sementara tanda tangan tidak dapat dibuat.');
@@ -147,7 +182,7 @@ class OutgoingLetterWordDocumentService
                     throw new RuntimeException('Gambar tanda tangan tidak dapat disiapkan untuk dokumen Word.');
                 }
                 $signatureSource = $signatureTemporaryPath;
-            } elseif ($letter->signer?->signature_image_path) {
+            } elseif ($letter->signature_type !== 'wet' && $letter->signer?->signature_image_path) {
                 $signatureDisk = Storage::disk('public');
                 $signaturePath = $letter->signer->signature_image_path;
                 if (! $signatureDisk->exists($signaturePath)) {
@@ -171,6 +206,9 @@ class OutgoingLetterWordDocumentService
                 }
                 $qrSource = $qrTemporaryPath;
             }
+            $signatureWidth = $isSppd ? 6000 : 5000;
+            $signatureDetailsWidth = $isSppd ? 4500 : 3700;
+            $verificationWidth = $isSppd ? 1500 : 1300;
             $signatureBlock = $section->addTable([
                 'alignment' => 'right',
                 'borderSize' => 0,
@@ -181,21 +219,21 @@ class OutgoingLetterWordDocumentService
                 'borderInsideVSize' => 0,
                 'borderInsideVColor' => 'FFFFFF',
                 'cellMargin' => 0,
-                'width' => 5000,
+                'width' => $signatureWidth,
             ]);
             $signatureBlock->addRow();
-            $signatureHeader = $signatureBlock->addCell(5000, [
+            $signatureHeader = $signatureBlock->addCell($signatureWidth, [
                 'gridSpan' => 2,
                 'borderSize' => 0,
                 'borderColor' => 'FFFFFF',
                 'borderStyle' => 'nil',
                 'valign' => 'center',
             ]);
-            $signatureHeader->addText('Hormat kami,', [], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
+            $signatureHeader->addText($isSppd ? 'Pejabat yang berwenang' : 'Hormat kami,', [], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
             $signatureHeader->addText($letter->signer?->position ?: 'Kepala Sekolah', [], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
 
             $signatureBlock->addRow();
-            $details = $signatureBlock->addCell(3700, [
+            $details = $signatureBlock->addCell($signatureDetailsWidth, [
                 'borderSize' => 0,
                 'borderColor' => 'FFFFFF',
                 'borderStyle' => 'nil',
@@ -210,7 +248,7 @@ class OutgoingLetterWordDocumentService
             } else {
                 $details->addTextBreak(3);
             }
-            $verification = $signatureBlock->addCell(1300, [
+            $verification = $signatureBlock->addCell($verificationWidth, [
                 'borderSize' => 0,
                 'borderColor' => 'FFFFFF',
                 'borderStyle' => 'nil',
@@ -227,14 +265,14 @@ class OutgoingLetterWordDocumentService
             }
 
             $signatureBlock->addRow();
-            $signerDetails = $signatureBlock->addCell(5000, [
+            $signerDetails = $signatureBlock->addCell($signatureWidth, [
                 'gridSpan' => 2,
                 'borderSize' => 0,
                 'borderColor' => 'FFFFFF',
                 'borderStyle' => 'nil',
                 'valign' => 'center',
             ]);
-            $signerDetails->addText($letter->signer?->name ?: 'Kepala Sekolah', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
+            $signerDetails->addText($letter->signer?->name ?: 'Menunggu persetujuan Kepala Sekolah', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
             if ($letter->signer?->nip) {
                 $signerDetails->addText('NIP. '.$letter->signer->nip, [], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
             }
@@ -242,17 +280,23 @@ class OutgoingLetterWordDocumentService
                 $signerDetails->addText($letter->signer->rank_grade, [], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
             }
             $signatureBlock->addRow();
-            $signatureBlock->addCell(5000, [
+            $signatureBlock->addCell($signatureWidth, [
                 'gridSpan' => 2,
                 'borderSize' => 0,
                 'borderColor' => 'FFFFFF',
                 'borderStyle' => 'nil',
                 'valign' => 'center',
             ])->addText(
-                'Surat disahkan secara elektronik melalui SEVARS. Pindai QR untuk memverifikasi penandatangan dan penerbitan.',
+                $isSppd
+                    ? 'Dokumen diterbitkan melalui SEVARS. Data pejabat mengikuti akun penandatangan yang tercatat.'
+                    : 'Surat disahkan secara elektronik melalui SEVARS. Pindai QR untuk memverifikasi penandatangan dan penerbitan.',
                 ['size' => 8],
                 ['alignment' => Jc::CENTER, 'spaceBefore' => 4]
             );
+            if ($isSppd && ! $isDocumentHtml) {
+                $section->addPageBreak();
+                $this->addSppdTravelTable($section, $letter);
+            }
             $pdfAttachments = [];
             foreach ($letter->attachments ?? [] as $index => $attachment) {
                 $disk = Storage::disk('local');
@@ -291,7 +335,10 @@ class OutgoingLetterWordDocumentService
             }
             try {
                 IOFactory::createWriter($word, 'Word2007')->save($temporaryPath);
-                $this->setConditionalContinuationFooter($temporaryPath);
+                $masterPath = $this->masterTemplates->pathForKey($templateKey);
+                if ($masterPath === null) {
+                    $this->setConditionalContinuationFooter($temporaryPath);
+                }
                 $content = file_get_contents($temporaryPath);
                 if ($content === false) {
                     throw new RuntimeException('Dokumen Word hasil ekspor tidak dapat dibaca.');
@@ -303,6 +350,10 @@ class OutgoingLetterWordDocumentService
                     if ($content === false) {
                         throw new RuntimeException('Dokumen Word dengan lampiran PDF tidak dapat dibaca.');
                     }
+                }
+
+                if ($masterPath !== null) {
+                    return $this->masterPackages->mergeBody($temporaryPath, $masterPath);
                 }
 
                 return $content;
@@ -330,7 +381,7 @@ class OutgoingLetterWordDocumentService
 
         try {
             if ($zip->getFromName('word/footer1.xml') === false) {
-                throw new RuntimeException('Bagian footer dokumen Word tidak ditemukan.');
+                return;
             }
 
             $footer = <<<'XML'
@@ -379,6 +430,98 @@ class OutgoingLetterWordDocumentService
         } finally {
             $zip->close();
         }
+    }
+
+    private function addSppdMainTable(Section $section, OutgoingLetter $letter): void
+    {
+        $signer = $letter->signer;
+        $rows = [
+            ['I.', 'Pejabat yang memberi perintah', $signer?->name ?: 'Kepala Sekolah'],
+            ['II.', 'Nama / NIP pegawai yang melaksanakan perjalanan dinas', 'Nama: '.$this->sppdValue($letter, 'nama_pegawai')."\nNIP: ".$this->sppdValue($letter, 'nip_pegawai')],
+            ['III.', 'Pangkat dan golongan / Jabatan / Tingkat biaya perjalanan dinas', 'a. '.$this->sppdValue($letter, 'pangkat_golongan')."\nb. ".$this->sppdValue($letter, 'jabatan_pegawai')."\nc. ".$this->sppdValue($letter, 'tingkat_biaya')],
+            ['IV.', 'Maksud perjalanan dinas', $this->sppdValue($letter, 'maksud_perjalanan')],
+            ['V.', 'Alat angkutan yang dipergunakan', $this->sppdValue($letter, 'alat_angkutan')],
+            ['VI.', 'Tempat berangkat / Tempat tujuan', 'a. '.$this->sppdValue($letter, 'tempat_berangkat')."\nb. ".$this->sppdValue($letter, 'tempat_tujuan')],
+            ['VII.', 'Lama perjalanan / Tanggal berangkat / Tanggal kembali', 'a. '.$this->sppdValue($letter, 'lama_perjalanan')."\nb. ".$this->sppdValue($letter, 'tanggal_berangkat')."\nc. ".$this->sppdValue($letter, 'tanggal_kembali')],
+            ['VIII.', 'Pengikut (Nama / NIP / Keterangan)', $this->sppdValue($letter, 'pengikut')],
+            ['IX.', 'Pembebanan anggaran (Instansi / Akun)', 'a. '.$this->sppdValue($letter, 'pembebanan_instansi')."\nb. ".$this->sppdValue($letter, 'pembebanan_akun')],
+            ['X.', 'Keterangan lain-lain', $this->sppdValue($letter, 'keterangan_lain')],
+        ];
+        $table = $section->addTable([
+            'borderSize' => 6,
+            'borderColor' => '000000',
+            'borderInsideHSize' => 6,
+            'borderInsideVSize' => 6,
+            'cellMargin' => 70,
+            'width' => 17917,
+        ]);
+
+        foreach ($rows as [$number, $label, $value]) {
+            $table->addRow(null, ['cantSplit' => true]);
+            $table->addCell(650, ['valign' => 'center'])->addText($number, ['size' => 9], ['spaceAfter' => 0]);
+            $table->addCell(5400, ['valign' => 'center'])->addText($label, ['size' => 9], ['spaceAfter' => 0]);
+            $valueCell = $table->addCell(11867, ['valign' => 'center']);
+            foreach (preg_split('/\R/', $value) ?: [] as $line) {
+                $valueCell->addText($line === '' ? ' ' : $line, ['size' => 9], ['spaceAfter' => 0]);
+            }
+        }
+    }
+
+    private function addSppdTravelTable(Section $section, OutgoingLetter $letter): void
+    {
+        $section->addText('LEMBAR PERJALANAN DINAS', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER, 'spaceAfter' => 8]);
+        $table = $section->addTable([
+            'borderSize' => 6,
+            'borderColor' => '000000',
+            'borderInsideHSize' => 6,
+            'borderInsideVSize' => 6,
+            'cellMargin' => 80,
+            'width' => 17917,
+        ]);
+        $headers = ['Uraian perjalanan', 'Tempat / tujuan', 'Tanggal', 'Tanda tangan pejabat berwenang'];
+        $widths = [4000, 4800, 3300, 5817];
+        $table->addRow(500, ['tblHeader' => true, 'cantSplit' => true]);
+        foreach ($headers as $index => $label) {
+            $table->addCell($widths[$index], ['valign' => 'center'])->addText($label, ['bold' => true, 'size' => 9], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
+        }
+
+        $journeys = [
+            ['Berangkat dari tempat kedudukan', $this->sppdValue($letter, 'tempat_berangkat'), $this->sppdValue($letter, 'tanggal_berangkat')],
+            ['Tiba di tempat tujuan', $this->sppdValue($letter, 'tempat_tujuan'), '................................'],
+            ['Berangkat dari tempat tujuan', '................................', '................................'],
+            ['Tiba di tempat berikutnya', '................................', '................................'],
+            ['Tiba kembali di SMKN 11 Bandung', 'SMKN 11 Bandung', $this->sppdValue($letter, 'tanggal_kembali')],
+        ];
+        foreach ($journeys as [$description, $place, $date]) {
+            $table->addRow(900, ['cantSplit' => true]);
+            foreach ([$description, $place, $date, 'Nama / tanda tangan: ................................'] as $index => $value) {
+                $cell = $table->addCell($widths[$index], ['valign' => 'center']);
+                foreach (preg_split('/\R/', $value) ?: [] as $line) {
+                    $cell->addText($line === '' ? ' ' : $line, ['size' => 9], ['spaceAfter' => 0]);
+                }
+            }
+        }
+
+        $table->addRow(null, ['cantSplit' => true]);
+        $table->addCell(17917, ['gridSpan' => 4])->addText(
+            'PERHATIAN: PA/KPA yang menerbitkan SPD, pegawai yang melakukan perjalanan dinas, pejabat yang mengesahkan tanggal berangkat dan tiba, serta bendahara pengeluaran bertanggung jawab sesuai ketentuan keuangan negara.',
+            ['size' => 8],
+            ['spaceAfter' => 0]
+        );
+        $section->addTextBreak(1);
+        $section->addText($letter->signer?->position ?: 'Kepala Sekolah', [], ['alignment' => Jc::END, 'spaceAfter' => 0]);
+        $section->addText($letter->signer?->name ?: 'Pejabat yang berwenang', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::END, 'spaceAfter' => 0]);
+        if ($letter->signer?->nip) {
+            $section->addText('NIP. '.$letter->signer->nip, [], ['alignment' => Jc::END, 'spaceAfter' => 0]);
+        }
+    }
+
+    private function sppdValue(OutgoingLetter $letter, string $key): string
+    {
+        $values = $letter->placeholder_values ?? [];
+        $value = trim((string) ($values[$key] ?? ''));
+
+        return $value !== '' ? $value : '................................';
     }
 
     private function writeQrPng(string $content, string $path): bool
@@ -472,6 +615,43 @@ class OutgoingLetterWordDocumentService
 
     public function filename(OutgoingLetter $letter): string
     {
+        $templateKey = $this->masterTemplateKey($letter);
+        if ($templateKey !== null) {
+            return $this->masterTemplates->filenameForKey($templateKey)
+                ?? 'master-surat-keluar.docx';
+        }
+
         return 'surat-keluar-'.Str::slug($letter->letter_number ?: $letter->registration_number).'.docx';
+    }
+
+    private function xhtmlForWord(string $html): string
+    {
+        return preg_replace_callback(
+            '/<(br|hr|img)\b([^>]*)>/i',
+            static function (array $matches): string {
+                $attributes = rtrim($matches[2]);
+                if (str_ends_with($attributes, '/')) {
+                    return '<'.$matches[1].$attributes.'>';
+                }
+
+                return '<'.$matches[1].$attributes.' />';
+            },
+            $html
+        ) ?? $html;
+    }
+
+    private function masterTemplateKey(OutgoingLetter $letter): ?string
+    {
+        if ($this->masterTemplates->isMasterDocument($letter->template_key)) {
+            return $letter->template_key;
+        }
+
+        $letter->loadMissing('template');
+        $metadata = $letter->template?->metadata ?? [];
+
+        return $this->masterTemplates->keyForTemplate(
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null
+        );
     }
 }

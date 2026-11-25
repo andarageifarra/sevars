@@ -43,6 +43,7 @@ class OutgoingLetterResource extends JsonResource
                 'name' => $this->template->name,
             ]),
             'template_name' => $this->template_name,
+            'template_key' => $this->template_key,
             'classification_code' => $this->whenLoaded('classificationCode', fn () => [
                 'id' => $this->classificationCode->id,
                 'code' => $this->classificationCode->code,

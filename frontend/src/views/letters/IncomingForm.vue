@@ -1,6 +1,6 @@
 <script setup>
-import { nextTick, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import { createLetter, getLetter, getNextIncomingAgenda, updateLetter } from '@/api/letters'
 import { listAllClassifications } from '@/api/archive'
@@ -43,10 +43,45 @@ const loading = ref(isEdit)
 const loadError = ref('')
 const agendaPreview = ref('')
 const classificationCodes = ref([])
+const agendaPreviewError = ref('')
+const classificationLoadError = ref('')
+const initialSnapshot = ref(null)
+
+function currentSnapshot() {
+  return JSON.stringify({
+    form: form.value,
+    pickedFile: pickedFile.value
+      ? [pickedFile.value.name, pickedFile.value.size, pickedFile.value.lastModified]
+      : null,
+    removeFile: removeFile.value,
+  })
+}
+
+const hasUnsavedChanges = computed(() => initialSnapshot.value !== null
+  && initialSnapshot.value !== currentSnapshot())
 
 function onFilesSelected(file) {
   pickedFile.value = file
   removeFile.value = false
+}
+
+async function loadAgendaPreview() {
+  agendaPreviewError.value = ''
+  try {
+    const { data } = await getNextIncomingAgenda()
+    agendaPreview.value = data.data.registration_number
+  } catch (error) {
+    agendaPreviewError.value = toApiError(error).message
+  }
+}
+
+async function loadClassifications() {
+  classificationLoadError.value = ''
+  try {
+    classificationCodes.value = await listAllClassifications({ active_only: true })
+  } catch (error) {
+    classificationLoadError.value = toApiError(error).message
+  }
 }
 
 async function loadExisting() {
@@ -124,18 +159,26 @@ async function handleSubmit() {
 function focusFirstInvalidField() {
   const invalidField = formElement.value?.querySelector('.has-error, [aria-invalid="true"]')
   if (!invalidField) return
-  const control = invalidField.matches('input, select, textarea, button, [tabindex]')
+  const control = invalidField.querySelector('.sev-uploader__zone')
+    ?? (invalidField.matches('input, select, textarea, button, [tabindex]')
     ? invalidField
-    : invalidField.querySelector('input, select, textarea, button, [tabindex]')
+    : invalidField.querySelector('input, select, textarea, button, [tabindex]'))
   const target = control ?? invalidField
   target.scrollIntoView({ behavior: 'smooth', block: 'center' })
   target.focus({ preventScroll: true })
 }
 
-onMounted(() => {
-  if (isEdit) loadExisting()
-  else getNextIncomingAgenda().then(({ data }) => { agendaPreview.value = data.data.registration_number }).catch(() => {})
-  listAllClassifications({ active_only: true }).then((codes) => { classificationCodes.value = codes }).catch(() => {})
+onBeforeRouteLeave(() => {
+  if (saving.value || !hasUnsavedChanges.value) return true
+  return window.confirm('Isian belum disimpan. Yakin meninggalkan halaman ini?')
+})
+
+onMounted(async () => {
+  await Promise.all([
+    loadClassifications(),
+    isEdit ? loadExisting() : loadAgendaPreview(),
+  ])
+  initialSnapshot.value = currentSnapshot()
 })
 </script>
 
@@ -166,25 +209,23 @@ onMounted(() => {
       <div class="sev-form__body">
       <div v-if="formError" class="sev-alert" role="alert">{{ formError }}</div>
 
-      <div class="sev-form__grid">
+      <fieldset class="sev-incoming-section">
+        <legend class="sev-field__label">Data surat</legend>
+        <div class="sev-form__grid sev-incoming-core">
+        <TextInput
+          v-model="form.sender"
+          label="Pengirim atau instansi"
+          placeholder="Nama pengirim atau instansi"
+          required
+          :error="fieldErrors.sender || ''"
+        />
         <TextInput
           v-model="form.letter_number"
           label="Nomor surat"
-          placeholder="mis. 421/114/SMK11/II/2026"
-          hint="Salin nomor yang tercetak pada surat dari pengirim."
+          placeholder="Nomor sesuai surat dari pengirim"
           required
           :error="fieldErrors.letter_number || ''"
         />
-        <TextInput
-          v-model="form.received_date"
-          label="Tanggal diterima"
-          type="date"
-          hint="Tanggal surat diterima atau dicatat oleh sekolah."
-          required
-          :error="fieldErrors.received_date || ''"
-        />
-      </div>
-      <div class="sev-form__grid">
         <TextInput
           v-model="form.letter_date"
           label="Tanggal surat"
@@ -194,78 +235,96 @@ onMounted(() => {
           :error="fieldErrors.letter_date || ''"
         />
         <TextInput
-          v-model="form.sender"
-          label="Pengirim / instansi"
-          placeholder="Instansi / nama pengirim"
+          v-model="form.received_date"
+          label="Tanggal diterima"
+          type="date"
+          hint="Tanggal surat diterima atau dicatat oleh sekolah."
           required
-          :error="fieldErrors.sender || ''"
+          :error="fieldErrors.received_date || ''"
         />
-      </div>
-
-      <TextInput
-        v-model="form.subject"
-        label="Perihal"
-        placeholder="Ringkasan isi surat"
-        required
-        :error="fieldErrors.subject || ''"
-      />
-
-      <ClassificationPicker
-        v-model="form.classification_code_id"
-        label="Klasifikasi urusan arsip"
-        :classifications="classificationCodes"
-        :error="fieldErrors.classification_code_id || ''"
-      />
-
-      <div class="sev-form__file" :class="{ 'has-error': fieldErrors.file }">
-        <p class="sev-field__label">Berkas lampiran (PDF, DOC/DOCX, JPG/JPEG, atau PNG · maks 10 MB)</p>
-        <FileUploader
-          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-          :max-size-mb="10"
-          @files-selected="onFilesSelected"
-          @files-cleared="pickedFile = null"
+        <TextInput
+          v-model="form.subject"
+          label="Perihal"
+          placeholder="Ringkasan isi surat"
+          class="sev-incoming-subject"
+          required
+          :error="fieldErrors.subject || ''"
         />
-        <p v-if="fieldErrors.file" class="sev-field__error" role="alert">{{ fieldErrors.file }}</p>
-        <div v-if="isEdit && existingFile && !pickedFile" class="sev-existing-file">
-          <span>Berkas saat ini: <strong>{{ existingFile.name }}</strong></span>
-          <AppButton
-            :variant="removeFile ? 'secondary' : 'ghost'"
-            size="sm"
-            @click="removeFile = !removeFile"
-          >
-            {{ removeFile ? 'Batalkan hapus berkas' : 'Hapus berkas' }}
-          </AppButton>
         </div>
-      </div>
+        <div class="sev-incoming-agenda">
+          <span class="sev-field__label">Nomor agenda otomatis</span>
+          <p class="sev-doc-number">{{ isEdit ? form.registration_number : agendaPreview || 'Dibuat saat surat dicatat' }}</p>
+          <p class="sev-caption">Nomor final dibuat saat surat dicatat.</p>
+          <p v-if="agendaPreviewError" class="sev-field__error" role="alert">
+            Pratinjau nomor agenda gagal dimuat. {{ agendaPreviewError }}
+            <button type="button" class="sev-retry" @click="loadAgendaPreview">Coba lagi</button>
+          </p>
+        </div>
+      </fieldset>
 
-      <fieldset class="sev-additional-fields">
-        <legend class="sev-field__label">Informasi tambahan</legend>
-        <div class="sev-field">
-          <span class="sev-field__label">No. agenda</span>
-          <p class="sev-doc-number">{{ isEdit ? form.registration_number : agendaPreview || '—' }}</p>
+      <fieldset class="sev-incoming-section">
+        <legend class="sev-field__label">Pengarsipan</legend>
+        <ClassificationPicker
+          v-model="form.classification_code_id"
+          label="Kategori dan klasifikasi arsip (opsional)"
+          hint="Pilih kategori, lalu klasifikasi yang paling sesuai."
+          :classifications="classificationCodes"
+          :error="fieldErrors.classification_code_id || ''"
+        />
+        <p v-if="classificationLoadError" class="sev-field__error" role="alert">
+          Kategori dan klasifikasi arsip tidak dapat dimuat. {{ classificationLoadError }}
+          <button type="button" class="sev-retry" @click="loadClassifications">Coba lagi</button>
+        </p>
+        <AppSelect
+          v-model="form.letter_nature"
+          label="Sifat surat"
+          placeholder="Pilih sifat surat"
+          required
+          :options="[
+            { value: 'normal', label: 'Biasa' },
+            { value: 'very_urgent', label: 'Sangat segera (SS)' },
+            { value: 'urgent', label: 'Segera (S)' },
+            { value: 'confidential', label: 'Rahasia (R)' },
+          ]"
+          :error="fieldErrors.letter_nature || ''"
+        />
+      </fieldset>
+
+      <fieldset class="sev-incoming-section">
+        <legend class="sev-field__label">Lampiran dan catatan</legend>
+        <div class="sev-form__file" :class="{ 'has-error': fieldErrors.file }">
+          <p class="sev-field__label">Lampiran berkas (opsional)</p>
+          <FileUploader
+            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+            label="Pilih atau letakkan berkas"
+            hint="PDF, DOC, DOCX, JPG, atau PNG · maksimal 10 MB"
+            :max-size-mb="10"
+            :error="fieldErrors.file || ''"
+            @files-selected="onFilesSelected"
+            @files-cleared="pickedFile = null"
+          />
+          <div v-if="isEdit && existingFile && !pickedFile" class="sev-existing-file">
+            <span>Berkas saat ini: <strong>{{ existingFile.name }}</strong></span>
+            <AppButton
+              type="button"
+              :variant="removeFile ? 'secondary' : 'ghost'"
+              size="sm"
+              @click="removeFile = !removeFile"
+            >
+              {{ removeFile ? 'Batalkan hapus berkas' : 'Hapus berkas' }}
+            </AppButton>
+          </div>
         </div>
         <AppTextarea
           v-model="form.description"
-          label="Keterangan"
-          placeholder="Catatan tambahan (opsional)"
-          :rows="3"
+          label="Keterangan (opsional)"
+          placeholder="Catatan tambahan"
+          :rows="2"
           :error="fieldErrors.description || ''"
         />
-      <AppSelect
-        v-model="form.letter_nature"
-        label="Sifat surat (Ket.)"
-        required
-        :options="[
-          { value: '', label: 'Pilih sifat surat' },
-          { value: 'very_urgent', label: 'SS — Sangat segera' },
-          { value: 'urgent', label: 'S — Segera' },
-          { value: 'confidential', label: 'R — Rahasia' },
-        ]"
-        :error="fieldErrors.letter_nature || ''"
-      />
       </fieldset>
 
-      <div class="sev-form__actions">
+      <div class="sev-form__actions sev-form__actions--sticky">
         <AppButton variant="secondary" to="/app/surat-masuk">Batal</AppButton>
         <AppButton type="submit" variant="primary" :loading="saving">
           {{ isEdit ? 'Simpan perubahan' : 'Catat surat' }}
@@ -277,12 +336,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.sev-form { overflow: hidden; }
-.sev-form__body { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
+.sev-form { overflow: visible; }
+.sev-form__body { padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-xs); }
 .sev-form__loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
 .sev-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
-.sev-additional-fields { display: grid; gap: var(--space-sm); padding: var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-md); }
-.sev-additional-fields legend { padding: 0 var(--space-xs); }
+.sev-incoming-section { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; padding: var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.sev-incoming-section legend { padding: 0 var(--space-xs); }
+.sev-incoming-subject { grid-column: 1 / -1; }
+.sev-incoming-agenda { display: flex; flex-direction: column; gap: var(--space-2xs); padding-top: var(--space-xs); border-top: 1px solid var(--divider); }
+.sev-incoming-agenda p { margin: 0; }
 .sev-alert {
   margin: 0; padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-md); font-size: var(--text-sm);
@@ -291,6 +353,7 @@ onMounted(() => {
 .sev-form__file { display: flex; flex-direction: column; gap: var(--space-sm); }
 .sev-field__label { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-primary); margin: 0; }
 .sev-field__error { margin: 0; font-size: var(--text-xs); color: var(--danger); font-weight: var(--font-medium); }
+.sev-retry { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .sev-existing-file {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex-wrap: wrap;
   font-size: var(--text-sm); background: var(--surface-muted);
@@ -298,6 +361,7 @@ onMounted(() => {
   padding: var(--space-sm) var(--space-md);
 }
 .sev-form__actions { display: flex; justify-content: flex-end; gap: var(--space-xs); flex-wrap: wrap; }
+.sev-form__actions--sticky { position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-xs); padding: var(--space-sm) 0; border-top: 1px solid var(--border); background: var(--surface); }
 @media (max-width: 640px) {
   .sev-form__grid { grid-template-columns: 1fr; }
   .sev-form__body { padding: var(--space-md); }

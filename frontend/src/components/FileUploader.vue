@@ -5,6 +5,7 @@ import { ref } from 'vue'
 const props = defineProps({
   accept: { type: String, default: '.pdf' },
   maxSizeMb: { type: Number, default: 10 },
+  maxFiles: { type: Number, default: 10 },
   multiple: { type: Boolean, default: false },
   label: { type: String, default: 'Unggah berkas' },
   hint: { type: String, default: '' },
@@ -20,6 +21,18 @@ const inputRef = ref(null)
 const dragging = ref(false)
 
 function validate(file) {
+  const acceptedTypes = props.accept.split(',').map((type) => type.trim().toLowerCase()).filter(Boolean)
+  const extension = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`
+  const mimeType = file.type.toLowerCase()
+  const accepted = acceptedTypes.some((type) => {
+    if (type.startsWith('.')) return extension === type
+    if (type.endsWith('/*')) return mimeType.startsWith(type.slice(0, -1))
+    return mimeType === type
+  })
+
+  if (acceptedTypes.length && !accepted) {
+    return `Format berkas tidak didukung. Pilih: ${props.accept}.`
+  }
   if (file.size > props.maxSizeMb * 1024 * 1024) {
     return `Berkas "${file.name}" melebihi batas ${props.maxSizeMb} MB.`
   }
@@ -30,6 +43,10 @@ function addFiles(list) {
   localError.value = ''
   const picked = Array.from(list || [])
   if (!picked.length) return
+  if (props.multiple && files.value.length + picked.length > props.maxFiles) {
+    localError.value = `Maksimal ${props.maxFiles} berkas.`
+    return
+  }
   const next = props.multiple ? [...files.value, ...picked] : [picked[0]]
   for (const file of picked) {
     const message = validate(file)
@@ -44,9 +61,15 @@ function addFiles(list) {
 
 function removeAt(index) {
   files.value.splice(index, 1)
+  localError.value = ''
   if (inputRef.value) inputRef.value.value = ''
   if (!files.value.length) emit('files-cleared')
   else emit('files-selected', props.multiple ? files.value : files.value[0])
+}
+
+function handleInputChange(event) {
+  addFiles(event.target.files)
+  event.target.value = ''
 }
 
 function formatSize(bytes) {
@@ -83,7 +106,7 @@ function formatSize(bytes) {
         :multiple="multiple"
         :disabled="disabled"
         tabindex="-1"
-        @change="addFiles($event.target.files)"
+        @change="handleInputChange"
       />
     </div>
     <p v-if="error || localError" class="sev-field__error" role="alert">{{ error || localError }}</p>

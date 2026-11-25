@@ -1,13 +1,12 @@
 <script setup>
 import {
   Archive,
-  ArrowRight,
   BadgeCheck,
   Eye,
   FileText,
   Inbox,
   Mail,
-  PenTool,
+  MessageCircle,
   RefreshCw,
   Send,
   Stamp,
@@ -22,40 +21,25 @@ import { FLOW_STEPS } from '@/views/outgoing/labels'
 // ============================================================
 
 const incomingIcons = [Inbox, Send, RefreshCw, Archive]
-const outgoingIcons = [
-  FileText,
-  Eye,
-  BadgeCheck,
-  PenTool,
-  Stamp,
-  Archive,
-]
+const outgoingIcons = [FileText, Eye, BadgeCheck, Stamp, Archive]
 
 const flows = {
   incoming: [
     {
       label: 'Dicatat',
-      title: 'Surat datang, langsung tercatat.',
-      description:
-        'Nomor agenda dan informasi surat tersimpan rapi sejak pertama diterima.',
+      title: 'Catat surat masuk.',
     },
     {
       label: 'Disposisi',
-      title: 'Arahan sampai ke orang yang tepat.',
-      description:
-        'Surat diteruskan kepada penerima dengan instruksi dan tenggat yang jelas.',
+      title: 'Teruskan arahan pimpinan.',
     },
     {
       label: 'Diproses',
-      title: 'Tindak lanjut tetap terpantau.',
-      description:
-        'Status dan perkembangan surat mudah dipantau oleh staf dan pimpinan.',
+      title: 'Pantau tindak lanjut.',
     },
     {
       label: 'Arsip',
-      title: 'Selesai diproses, mudah ditemukan.',
-      description:
-        'Surat tersimpan bersama metadata dan jadwal retensinya.',
+      title: 'Simpan ke arsip.',
     },
   ].map((step, index) => ({
     ...step,
@@ -65,23 +49,12 @@ const flows = {
   outgoing: FLOW_STEPS.map((step, index) => ({
     label: step.label,
     icon: outgoingIcons[index] ?? FileText,
-
     title: [
-      'Mulai dari draf yang tertata.',
-      'Periksa naskah sebelum diajukan.',
-      'Pimpinan memberi keputusan.',
-      'Tanda tangan mengikuti alurnya.',
-      'Nomor resmi, dokumen siap edar.',
-      'Riwayat surat tetap terlacak.',
-    ][index],
-
-    description: [
-      'Susun surat dari template sekolah atau mulai dari dokumen kosong.',
-      'Draf ditelaah agar isi dan kelengkapannya siap untuk persetujuan.',
-      'Surat yang disetujui melanjutkan proses; koreksi kembali ke staf.',
-      'Penandatanganan berurutan atau paralel, sesuai kebutuhan surat.',
-      'Surat diterbitkan dan dokumen finalnya tersimpan.',
-      'Dokumen final masuk ke arsip untuk pencarian dan retensi.',
+      'Susun surat.',
+      'Tinjau dan setujui.',
+      'Tandatangani surat.',
+      'Terbitkan surat.',
+      'Simpan ke arsip.',
     ][index],
   })),
 }
@@ -168,7 +141,7 @@ const stepKey = computed(() => {
 })
 
 const stepCounter = computed(() => {
-  return `${String(activeStep.value + 1).padStart(2, '0')} / ${String(
+  return `${String(activeStep.value + 1).padStart(2, '0')} dari ${String(
     currentSteps.value.length,
   ).padStart(2, '0')}`
 })
@@ -539,7 +512,7 @@ watch(
     <header class="sev-lnav">
       <div class="sev-lnav__inner">
         <BrandMark
-          variant="sevars"
+          variant="lockup"
           size="sm"
           to="/"
         />
@@ -736,9 +709,6 @@ watch(
                 {{ currentStep.title }}
               </h1>
 
-              <p>
-                {{ currentStep.description }}
-              </p>
             </div>
           </div>
 
@@ -774,41 +744,29 @@ watch(
             </button>
           </div>
 
-          <AppButton
-            class="sev-frame-cta"
-            variant="secondary"
-            to="/login"
-            size="sm"
-          >
-            Masuk ke SEVARS
-            <ArrowRight aria-hidden="true" />
-          </AppButton>
         </div>
       </section>
     </main>
-
-    <!-- FOOTER -->
-    <footer class="sev-footer">
-      <div class="sev-wrap sev-footer__inner">
-        <div class="sev-footer__heading">
-          <span class="sev-footer__eyebrow">
-            Ada pertanyaan?
-          </span>
-          <h2>Hubungi tim SEVARS</h2>
-        </div>
-
-        <div class="sev-footer__contacts">
-          <a href="mailto:andarageifarra@gmail.com">
-            <Mail />
-            <span>andarageifarra@gmail.com</span>
+    <footer class="sev-contact-strip" aria-label="Kontak SEVARS">
+      <div class="sev-contact-strip__inner">
+        <h2>Hubungi kami</h2>
+        <div class="sev-contact-strip__links">
+          <a
+            href="https://wa.me/62882000561983"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Chat WhatsApp ke 0882-0005-61983"
+          >
+            <MessageCircle aria-hidden="true" />
+            0882-0005-61983
           </a>
-        </div>
-
-        <div class="sev-footer__brand">
-          <BrandMark
-            variant="sevars"
-            size="sm"
-          />
+          <a
+            href="mailto:andarageifarra@gmail.com"
+            aria-label="Kirim email ke andarageifarra@gmail.com"
+          >
+            <Mail aria-hidden="true" />
+            andarageifarra@gmail.com
+          </a>
         </div>
       </div>
     </footer>
@@ -817,17 +775,70 @@ watch(
 
 <style scoped>
 .sev-landing {
+  --contact-strip-height: 3rem;
   --px: 0;
   --py: 0;
-  min-height: 100vh;
+  min-height: 100svh;
   overflow-x: hidden;
   background: #fff;
   color: var(--text-primary);
 }
 
-.sev-wrap {
-  width: min(1200px, calc(100% - 3rem));
+.sev-contact-strip {
+  display: flex;
+  height: var(--contact-strip-height);
+  align-items: center;
+  background: #fff;
+  border-top: 1px solid #e0e7f0;
+  color: #172b48;
+}
+
+.sev-contact-strip__inner {
+  display: flex;
+  width: min(1200px, 100%);
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.sev-contact-strip h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 750;
+}
+
+.sev-contact-strip__links {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.sev-contact-strip a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #174fa8;
+  font-size: 0.82rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.sev-contact-strip a:hover {
+  text-decoration: underline;
+}
+
+.sev-contact-strip a:focus-visible {
+  border-radius: 0.15rem;
+  outline: 2px solid #174fa8;
+  outline-offset: 3px;
+}
+
+.sev-contact-strip svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
 }
 
 .sev-lnav {
@@ -880,7 +891,7 @@ watch(
 
 .sev-hero {
   position: relative;
-  min-height: 100svh;
+  height: calc(100svh - var(--contact-strip-height));
   overflow: hidden;
   background: #132f54;
   color: #fff;
@@ -891,7 +902,7 @@ watch(
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100svh;
+  height: 100%;
   margin: 0;
   padding: 0;
   touch-action: pan-y;
@@ -1373,20 +1384,6 @@ watch(
   animation: fadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.sev-stage-caption__copy p {
-  margin: 0.6rem 0 0;
-  color: #e5edf8;
-  font-weight: 550;
-  font-size: 0.9rem;
-  line-height: 1.5;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.95), 0 3px 10px rgb(0 0 0 / 0.9);
-  opacity: 0;
-}
-
-.is-text-in .sev-stage-caption__copy p {
-  animation: fadeUp 0.55s 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 .sev-progress {
   position: absolute;
   z-index: 50;
@@ -1444,79 +1441,12 @@ watch(
   animation-play-state: paused;
 }
 
-.sev-frame-cta {
-  position: absolute;
-  z-index: 50;
-  right: 1.5rem;
-  bottom: 1.5rem;
-  pointer-events: auto;
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.4);
-  color: #fff;
-  backdrop-filter: blur(8px);
-  opacity: 0;
-}
-
-.sev-frame-cta.sev-btn--secondary {
-  border: 1px solid rgb(255 255 255 / 0.82);
-  background: #fff;
-  color: #174fa8;
-  box-shadow: 0 4px 16px rgb(8 20 34 / 0.28);
-  font-weight: 750;
-}
-
-.sev-frame-cta.sev-btn--secondary:hover {
-  border-color: #fff;
-  background: #f1f6fc;
-  color: #123d7c;
-}
-
 .is-ui-in .sev-lnav {
   animation: uiDown 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .is-ui-in .sev-frame-top {
   animation: uiDown 0.8s 0.12s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.is-ui-in .sev-frame-cta {
-  animation: uiUp 0.8s 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.sev-footer {
-  border-top: 1px solid #e0e7f0;
-  background: #fbfcfe;
-}
-
-.sev-footer__inner {
-  min-height: 3.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1.5rem 0;
-}
-
-.sev-footer__heading h2 {
-  margin: 0;
-  font-size: 1.2rem;
-  color: #172b48;
-}
-
-.sev-footer__eyebrow {
-  color: #1761d2;
-  font-size: 0.68rem;
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.sev-footer__contacts a {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: #596a81;
-  font-size: 0.85rem;
-  text-decoration: none;
 }
 
 @keyframes uiDown {
@@ -1568,6 +1498,30 @@ watch(
 }
 
 @media (max-width: 767px) {
+  .sev-landing {
+    --contact-strip-height: 3.5rem;
+  }
+
+  .sev-contact-strip__inner {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0 0.75rem;
+  }
+
+  .sev-contact-strip h2 {
+    font-size: 0.78rem;
+  }
+
+  .sev-contact-strip__links {
+    gap: 0.75rem;
+  }
+
+  .sev-contact-strip a {
+    gap: 0.3rem;
+    font-size: 0.66rem;
+  }
+
   .sev-lnav {
     height: 0;
     opacity: 1;
@@ -1597,7 +1551,7 @@ watch(
   .sev-mobile-flow {
     position: absolute;
     z-index: 50;
-    left: 50%;
+    left: 0.75rem;
     bottom: 1rem;
     display: inline-flex;
     min-height: 2.5rem;
@@ -1613,7 +1567,6 @@ watch(
     font-size: 0.75rem;
     font-weight: 750;
     cursor: pointer;
-    transform: translateX(calc(-100% - 0.35rem));
   }
 
   .sev-orbit-card {
@@ -1645,27 +1598,20 @@ watch(
     translate: -50% 0;
   }
 
-  .sev-frame-cta {
-    right: 50%;
-    bottom: 1rem;
-    transform: translateX(calc(100% + 0.35rem));
-    min-height: 2.5rem;
-    padding-inline: 1rem;
-  }
+}
 
-  .sev-frame-cta svg {
-    display: none;
-  }
+@media (max-width: 360px) {
+  .sev-contact-strip__links { gap: 0.5rem; }
+  .sev-contact-strip a { font-size: 0.65rem; }
+  .sev-contact-strip svg { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sev-landing .sev-lnav,
   .sev-landing .sev-frame-top,
-  .sev-landing .sev-frame-cta,
   .sev-landing .sev-progress,
   .sev-landing .sev-stage-caption__eyebrow,
-  .sev-landing .sev-stage-caption__copy h1,
-  .sev-landing .sev-stage-caption__copy p {
+  .sev-landing .sev-stage-caption__copy h1 {
     animation-duration: 0.65s !important;
   }
 

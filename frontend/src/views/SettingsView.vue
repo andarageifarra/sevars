@@ -104,7 +104,8 @@ onMounted(fetchBackups)
 <template>
   <div class="sev-page">
     <PageHeader
-      title="Pengaturan"
+      title="Backup"
+      hide-title
     />
 
     <section class="sev-group" aria-label="Backup database">

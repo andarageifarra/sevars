@@ -4,8 +4,8 @@ export function listTemplates(params = {}) {
   return client.get('/letter-templates', { params })
 }
 
-export function getTemplate(id) {
-  return client.get(`/letter-templates/${id}`)
+export function getTemplate(id, config = {}) {
+  return client.get(`/letter-templates/${id}`, config)
 }
 
 export function createTemplate(payload) {
@@ -88,6 +88,10 @@ export function getFinalOutgoingDocument(id, download = false) {
 
 export function getFinalOutgoingWordDocument(id) {
   return client.get(`/outgoing-letters/${id}/final-document/docx`, { responseType: 'blob' })
+}
+
+export function getOutgoingWordPreview(payload) {
+  return client.post('/outgoing-letters/word-preview', payload, { responseType: 'blob' })
 }
 
 export function initiateSigning(id, payload) {

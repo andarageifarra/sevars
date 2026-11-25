@@ -146,4 +146,17 @@ class AuthFlowTest extends TestCase
     {
         $this->getJson('/api/v1/me')->assertUnauthorized();
     }
+
+    public function test_password_reset_endpoints_are_disabled(): void
+    {
+        $this->postJson('/api/v1/password/forgot', ['email' => 'user@gmail.com'])
+            ->assertNotFound();
+
+        $this->postJson('/api/v1/password/reset', [
+            'email' => 'user@gmail.com',
+            'token' => 'unused',
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertNotFound();
+    }
 }

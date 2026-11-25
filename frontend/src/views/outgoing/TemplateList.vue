@@ -39,8 +39,8 @@ const isFiltering = computed(() => search.value.trim() !== '' || status.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada template yang sesuai' : 'Belum ada template'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil — ubah filter.'
-    : 'Pola surat yang dibuat tercatat di sini.'
+    ? 'Tidak ada hasil. Ubah filter.'
+    : 'Belum ada pola surat.'
 ))
 
 const columns = [
@@ -148,6 +148,7 @@ onMounted(() => fetchTemplates(1))
   <div class="sev-page">
     <PageHeader
       title="Template Surat"
+      hide-title
     >
       <template v-if="canManage" #actions>
         <AppButton variant="primary" @click="openCreate">Buat Template</AppButton>
@@ -242,7 +243,7 @@ onMounted(() => fetchTemplates(1))
           <p class="sev-caption">Perubahan template tidak memengaruhi surat yang sudah terbit.</p>
           <TextInput v-model="editor.form.name" label="Nama template" required :error="fieldError('name')" />
           <div class="sev-editor__grid">
-            <TextInput v-model="editor.form.category" label="Kategori" placeholder="mis. Kepegawaian" :error="fieldError('category')" />
+            <TextInput v-model="editor.form.category" label="Kategori" placeholder="Nama kategori templat" :error="fieldError('category')" />
             <AppSelect
               v-model="editor.form.type"
               label="Jenis"
@@ -274,7 +275,7 @@ onMounted(() => fetchTemplates(1))
         </div>
         <div class="sev-editor__preview" aria-label="Pratinjau template">
           <p class="sev-caption">Pratinjau</p>
-          <pre class="sev-preview-paper">{{ editor.form.body || 'Isi template akan tampil di sini.' }}</pre>
+          <pre class="sev-preview-paper">{{ editor.form.body || 'Tulis isi pola surat untuk melihat pratinjau.' }}</pre>
         </div>
       </div>
       <template #footer>

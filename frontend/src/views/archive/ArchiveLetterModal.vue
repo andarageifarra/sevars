@@ -77,7 +77,7 @@ function fieldError(errors, key) {
       </div>
       <ClassificationPicker
         v-model="classificationId"
-        label="Kategori / klasifikasi arsip"
+        label="Kategori dan klasifikasi arsip"
         hint="Pilih bertingkat dari pokok masalah hingga klasifikasi yang sesuai."
         :classifications="classifications"
         :error="fieldError(errors, 'classification_code_id')"
@@ -86,7 +86,7 @@ function fieldError(errors, key) {
         v-model="retentionId"
         label="Jadwal retensi"
         required
-        :options="[{ value: '', label: 'Pilih jadwal retensi' }, ...retentions.map((r) => ({ value: String(r.id), label: `${r.name} — ${r.active_years}+${r.inactive_years} th` }))]"
+        :options="[{ value: '', label: 'Pilih jadwal retensi' }, ...retentions.map((r) => ({ value: String(r.id), label: `${r.name}, ${r.active_years} tahun aktif dan ${r.inactive_years} tahun inaktif` }))]"
         :error="fieldError(errors, 'retention_id')"
       />
       <p v-if="!optionsError && retentions.length === 0" class="sev-field__error" role="alert">

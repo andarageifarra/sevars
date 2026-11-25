@@ -6,7 +6,7 @@ defineProps({
   refNumber: { type: String, default: '' },
   fileUrl: { type: String, default: '' },
   meta: { type: Array, default: () => [] },
-  emptyText: { type: String, default: 'Pratinjau dokumen akan tampil di sini.' },
+  emptyText: { type: String, default: 'Dokumen belum tersedia.' },
 })
 </script>
 

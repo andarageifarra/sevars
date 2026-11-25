@@ -6,8 +6,10 @@ use App\Models\Archive;
 use App\Models\Category;
 use App\Models\ClassificationCode;
 use App\Models\IncomingLetter;
+use App\Models\Retention;
 use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\ArchiveMasterSeeder;
 use Database\Seeders\ClassificationCodeSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -249,5 +251,20 @@ class ArchiveMasterTest extends TestCase
             'active_years' => 1,
             'inactive_years' => 1,
         ])->assertForbidden();
+    }
+
+    public function test_archive_master_seeder_sets_the_temporary_general_retention_baseline(): void
+    {
+        $this->seed(ArchiveMasterSeeder::class);
+        $this->seed(ArchiveMasterSeeder::class);
+
+        $retention = Retention::where('name', 'Jadwal Retensi Umum (5 tahun)')->firstOrFail();
+
+        $this->assertSame(2, $retention->active_years);
+        $this->assertSame(3, $retention->inactive_years);
+        $this->assertSame(Retention::STATUS_ACTIVE, $retention->status);
+        $this->assertStringContainsString('standar umum kearsipan pemerintah daerah', $retention->description);
+        $this->assertStringContainsString('Bukan Jadwal Retensi Arsip resmi sekolah', $retention->description);
+        $this->assertSame(1, Retention::where('name', 'Jadwal Retensi Umum (5 tahun)')->count());
     }
 }

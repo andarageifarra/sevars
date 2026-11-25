@@ -117,6 +117,14 @@ const metrics = computed(() => {
       { label: 'Keputusan saya', value: (s.my_approvals.approved ?? 0) + (s.my_approvals.rejected ?? 0) },
     ]
   }
+  if (s.scope === 'kepala_tu') {
+    return [
+      { label: 'Surat masuk', value: s.incoming_letters.total },
+      { label: 'Disposisi perlu diteruskan', value: s.dispositions_to_forward },
+      { label: 'Perlu tindakan', value: s.dispositions_actionable_to_me },
+      { label: 'Tanda tangan menunggu', value: s.my_pending_signatures },
+    ]
+  }
   return [
     { label: 'Surat masuk', value: s.incoming_letters.total },
     { label: 'Surat keluar', value: s.outgoing_letters.total },
@@ -181,6 +189,7 @@ onMounted(fetchReports)
   <div class="sev-page">
     <PageHeader
       title="Laporan"
+      hide-title
     >
       <template #actions>
         <div class="sev-report-actions">
@@ -297,9 +306,10 @@ onMounted(fetchReports)
             hide-label
             placeholder="Semua sifat surat masuk"
             :options="[
-              { value: 'very_urgent', label: 'SS — Sangat segera' },
-              { value: 'urgent', label: 'S — Segera' },
-              { value: 'confidential', label: 'R — Rahasia' },
+              { value: 'normal', label: 'Biasa' },
+              { value: 'very_urgent', label: 'Sangat segera (SS)' },
+              { value: 'urgent', label: 'Segera (S)' },
+              { value: 'confidential', label: 'Rahasia (R)' },
             ]"
           />
         </div>

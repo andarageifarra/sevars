@@ -8,9 +8,11 @@ use App\Http\Requests\UpdateLetterTemplateRequest;
 use App\Http\Resources\LetterTemplateResource;
 use App\Models\LetterTemplate;
 use App\Services\ActivityLogger;
+use App\Services\OutgoingLetterMasterTemplateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 class LetterTemplateController extends Controller
 {
@@ -63,14 +65,43 @@ class LetterTemplateController extends Controller
         ], 201);
     }
 
-    public function show(LetterTemplate $letter_template): JsonResponse
-    {
+    public function show(
+        Request $request,
+        LetterTemplate $letter_template,
+        OutgoingLetterMasterTemplateService $masterTemplates
+    ): JsonResponse {
         Gate::authorize('view', LetterTemplate::class);
 
         $letter_template->load('creator')->loadCount('outgoingLetters');
+        $data = (new LetterTemplateResource($letter_template))->toArray(request());
+        $metadata = $letter_template->metadata ?? [];
+        $variants = $masterTemplates->documentVariantsForTemplate(
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null
+        );
+        $variant = $request->query('variant');
+        if ($variant !== null) {
+            $request->validate([
+                'variant' => ['required', 'string', Rule::in(array_column($variants, 'id'))],
+            ]);
+        }
+        $data['document_html'] = $masterTemplates->htmlForTemplate(
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null,
+            $variant
+        );
+        $data['document_variants'] = $variants;
+        $data['document_header_html'] = $masterTemplates->headerHtmlForTemplate(
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null
+        );
+        $data['document_page_setup'] = $masterTemplates->pageSetupForTemplate(
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null
+        );
 
         return response()->json([
-            'data' => new LetterTemplateResource($letter_template),
+            'data' => $data,
         ]);
     }
 

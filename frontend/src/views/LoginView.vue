@@ -67,10 +67,7 @@ async function handleLogin() {
 </script>
 
 <template>
-  <AuthLayout
-    title="Masuk"
-    subtitle="Masuk dengan akun instansi Anda."
-  >
+  <AuthLayout title="Masuk">
     <form class="sev-form" novalidate @submit.prevent="handleLogin">
       <div
         v-if="formError"
@@ -85,7 +82,7 @@ async function handleLogin() {
         v-model="email"
         label="Email"
         type="email"
-        placeholder="nama@gmail.com"
+        placeholder="Masukkan alamat email"
         autocomplete="username"
         required
         :error="fieldErrors.email || ''"
@@ -118,11 +115,8 @@ async function handleLogin() {
       </AppButton>
 
       <p class="sev-form__foot">
-        <router-link to="/forgot-password">Lupa password?</router-link>
-      </p>
-      <p class="sev-form__foot">
-        Belum memiliki akun?
-        <router-link to="/register">Daftar sebagai Staf TU</router-link>
+        Belum punya akun?
+        <router-link to="/register">Daftar</router-link>
       </p>
     </form>
   </AuthLayout>

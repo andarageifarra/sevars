@@ -9,7 +9,7 @@ defineProps({
   rowKey: { type: String, default: 'id' },
   loading: { type: Boolean, default: false },
   emptyTitle: { type: String, default: 'Belum ada data' },
-  emptyDescription: { type: String, default: 'Data akan tampil di sini setelah tersedia.' },
+  emptyDescription: { type: String, default: 'Belum ada data untuk ditampilkan.' },
   cardTitleKey: { type: String, default: '' },
   caption: { type: String, default: '' },
 })
