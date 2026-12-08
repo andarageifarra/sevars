@@ -99,7 +99,7 @@ const router = createRouter({
         {
           path: 'template-surat',
           name: 'template-surat',
-          meta: { title: 'Template Surat', subtitle: 'Kelola pola surat resmi sekolah', roles: ['staf_tu'] },
+          meta: { title: 'Template Surat', subtitle: 'Kelola pola surat resmi sekolah', roles: ['admin', 'staf_tu'] },
           component: () => import('@/views/outgoing/TemplateList.vue'),
         },
         {

@@ -4,6 +4,7 @@ import { computed, useId } from 'vue'
 const props = defineProps({
   modelValue: { type: [String, Number], default: '' },
   label: { type: String, default: '' },
+  hideLabel: { type: Boolean, default: false },
   hint: { type: String, default: '' },
   error: { type: String, default: '' },
   type: { type: String, default: 'text' },
@@ -29,7 +30,7 @@ const describedBy = computed(() => {
 
 <template>
   <div class="sev-field">
-    <label v-if="label" :for="fieldId" class="sev-field__label">
+    <label v-if="label" :for="fieldId" class="sev-field__label" :class="{ 'sev-visually-hidden': hideLabel }">
       {{ label }}
       <span v-if="required" class="sev-field__required" aria-hidden="true">*</span>
     </label>

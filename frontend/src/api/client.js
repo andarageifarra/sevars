@@ -50,12 +50,15 @@ const client = axios.create({
 })
 
 client.interceptors.request.use((config) => {
-  activeRequests += 1
+  if (!config.skipGlobalLoading) {
+    config.__tracksGlobalLoading = true
+    activeRequests += 1
 
-  if (activeRequests === 1) {
-    loadingTimer = setTimeout(() => {
-      if (activeRequests) isApiLoading.value = true
-    }, 180)
+    if (activeRequests === 1) {
+      loadingTimer = setTimeout(() => {
+        if (activeRequests) isApiLoading.value = true
+      }, 180)
+    }
   }
 
   const token = getToken()
@@ -71,11 +74,11 @@ export function setUnauthorizedHandler(handler) {
 
 client.interceptors.response.use(
   (response) => {
-    finishApiRequest()
+    if (response.config.__tracksGlobalLoading) finishApiRequest()
     return response
   },
   (error) => {
-    finishApiRequest()
+    if (error.config?.__tracksGlobalLoading) finishApiRequest()
 
     if (error.response?.status === 401 && typeof onUnauthorized === 'function') {
       onUnauthorized()

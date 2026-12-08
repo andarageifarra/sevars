@@ -1,7 +1,7 @@
 import client from './client'
 
-export function listNotifications(params = {}) {
-  return client.get('/notifications', { params })
+export function listNotifications(params = {}, config = {}) {
+  return client.get('/notifications', { ...config, params })
 }
 
 export function markNotificationRead(id) {

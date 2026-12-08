@@ -3,6 +3,7 @@ import { BriefcaseBusiness, IdCard, KeyRound, Pencil, Phone, ShieldCheck } from 
 import { computed, ref } from 'vue'
 import { toApiError } from '@/api/client'
 import { updateUser, uploadProfilePhoto } from '@/api/users'
+import AuthenticatedImage from '@/components/AuthenticatedImage.vue'
 import AppButton from '@/components/AppButton.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import SignaturePadModal from '@/components/SignaturePadModal.vue'
@@ -16,7 +17,7 @@ const auth = useAuthStore()
 const toast = useToastStore()
 
 const editModal = ref({ open: false, form: { name: '', phone: '', position: '', nip: '' }, errors: {}, saving: false })
-const passwordModal = ref({ open: false, form: { password: '', password_confirmation: '' }, errors: {}, saving: false })
+const passwordModal = ref({ open: false, form: { current_password: '', password: '', password_confirmation: '' }, errors: {}, saving: false })
 const photoInput = ref(null)
 const photoSaving = ref(false)
 const signatureModalOpen = ref(false)
@@ -88,7 +89,7 @@ async function handlePassword() {
   try {
     await updateUser(auth.user.id, { ...passwordModal.value.form })
     toast.success('Kata sandi diubah.')
-    passwordModal.value = { open: false, form: { password: '', password_confirmation: '' }, errors: {}, saving: false }
+    passwordModal.value = { open: false, form: { current_password: '', password: '', password_confirmation: '' }, errors: {}, saving: false }
   } catch (error) {
     const apiError = toApiError(error)
     passwordModal.value.errors = apiError.errors || {}
@@ -119,7 +120,7 @@ function fieldError(errors, key) {
             :aria-label="photoSaving ? 'Foto sedang diunggah' : 'Pilih atau ubah foto profil'"
             @click="photoInput?.click()"
           >
-            <img v-if="auth.user?.profile_photo_url" :src="auth.user.profile_photo_url" alt="" class="sev-identity__photo" @error="$event.currentTarget.remove()" />
+            <AuthenticatedImage v-if="auth.user?.profile_photo_url" :src="auth.user.profile_photo_url" alt="" class="sev-identity__photo" />
             <span v-else class="sev-avatar" aria-hidden="true">{{ initials }}</span>
             <span class="sev-photo-picker__edit" aria-hidden="true"><Pencil /></span>
           </button>
@@ -153,7 +154,7 @@ function fieldError(errors, key) {
         </div>
         <div v-if="auth.hasRole('kepala_sekolah')" class="sev-profile-signature">
           <div>
-            <img v-if="auth.user?.signature_image_url" :src="auth.user.signature_image_url" alt="Tanda tangan akun" />
+            <AuthenticatedImage v-if="auth.user?.signature_image_url" :src="auth.user.signature_image_url" alt="Tanda tangan akun" />
             <p v-if="auth.user?.signature_image_url" class="sev-caption">Digunakan pada surat keluar yang Anda setujui.</p>
             <p v-else class="sev-caption">Belum ada tanda tangan.</p>
           </div>
@@ -193,6 +194,14 @@ function fieldError(errors, key) {
 
     <BaseModal :open="passwordModal.open" title="Ubah Kata Sandi" @close="passwordModal.open = false">
       <form class="sev-modal-form" @submit.prevent="handlePassword">
+        <TextInput
+          v-model="passwordModal.form.current_password"
+          label="Kata sandi saat ini"
+          type="password"
+          autocomplete="current-password"
+          required
+          :error="fieldError(passwordModal.errors, 'current_password')"
+        />
         <TextInput
           v-model="passwordModal.form.password"
           label="Kata sandi baru"

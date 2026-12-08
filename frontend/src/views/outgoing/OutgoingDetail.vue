@@ -27,7 +27,6 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DocumentTrail from '@/components/DocumentTrail.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import IconButton from '@/components/IconButton.vue'
-import OutgoingDocumentEditor from '@/components/OutgoingDocumentEditor.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TextInput from '@/components/TextInput.vue'
 import { OUTGOING_TRAIL_STEPS, outgoingTrailIndex } from '@/components/trails'
@@ -42,7 +41,6 @@ const auth = useAuthStore()
 const toast = useToastStore()
 
 const letter = ref(null)
-const masterHeaderHtml = ref('')
 const loading = ref(true)
 const loadError = ref('')
 
@@ -152,7 +150,6 @@ async function fetchLetter() {
   try {
     const { data } = await getOutgoingLetter(route.params.id)
     letter.value = data.data
-    masterHeaderHtml.value = letter.value?.document_header_html || ''
     if (letter.value?.signature_type !== 'wet' && ['issued', 'archived'].includes(letter.value?.status)) {
       qr.value = { loading: false, data: null, error: '' }
       await fetchQr()
@@ -444,6 +441,12 @@ watch(
             <span class="ws-context__label">No. Registrasi</span>
             <span class="sev-doc-number">{{ letter.registration_number }}</span>
           </div>
+          <div v-if="letter.category || letter.classification_code" class="ws-context__summary-item">
+            <span class="ws-context__label">Metadata arsip</span>
+            <span>
+              {{ [letter.category?.name, letter.classification_code?.code, letter.classification_code?.title].filter(Boolean).join(' · ') }}
+            </span>
+          </div>
           <div v-if="letter.letter_number" class="ws-context__summary-item">
             <span class="ws-context__label">No. Surat Resmi</span>
             <span class="sev-doc-number ws-official">{{ letter.letter_number }}</span>
@@ -490,12 +493,25 @@ watch(
               <Download aria-hidden="true" /> Unduh Pratinjau Word
             </AppButton>
           </div>
-          <OutgoingDocumentEditor
-            :model-value="letter.content"
-            :is-sppd="letter.template_key === 'surat-perjalanan-dinas'"
-            :master-header-html="masterHeaderHtml"
-            :readonly="true"
-          />
+          <div class="ws-raw-docx-preview">
+            <h2>{{ letter.subject || 'Surat keluar' }}</h2>
+            <dl>
+              <dt>Nomor surat</dt><dd>{{ letter.letter_number || letter.registration_number || '—' }}</dd>
+              <dt>Kepada</dt><dd>{{ letter.recipient_name || '—' }}</dd>
+              <dt>Jabatan</dt><dd>{{ letter.recipient_position || '—' }}</dd>
+              <dt>Instansi</dt><dd>{{ letter.recipient_institution || '—' }}</dd>
+              <dt>Alamat</dt><dd>{{ letter.recipient_address || '—' }}</dd>
+              <dt>Tanggal</dt><dd>{{ letter.placeholder_values?.letter_date || formatDateId(letter.issued_at) }}</dd>
+            </dl>
+            <p v-if="letter.content" class="ws-raw-docx-preview__content">{{ letter.content }}</p>
+            <dl v-if="letter.placeholder_values && Object.keys(letter.placeholder_values).some((key) => key !== 'letter_date')">
+              <template v-for="(value, key) in letter.placeholder_values" :key="key">
+                <template v-if="key !== 'letter_date'">
+                  <dt>{{ key.replace(/_/g, ' ') }}</dt><dd>{{ value || '—' }}</dd>
+                </template>
+              </template>
+            </dl>
+          </div>
         </article>
 
         <!-- Side -->
@@ -741,6 +757,7 @@ watch(
       :open="archiveModal.open"
       :saving="archiveModal.saving"
       :errors="archiveModal.errors"
+      :show-classification="false"
       @close="archiveModal.open = false"
       @submit="handleArchive"
     />
@@ -810,6 +827,12 @@ watch(
   margin-top: 0.75rem;
 }
 .ws-paper { min-width: 0; overflow: visible; }
+.ws-raw-docx-preview { display: grid; gap: 1rem; padding: 1rem; }
+.ws-raw-docx-preview h2 { margin: 0; font-size: 1.15rem; }
+.ws-raw-docx-preview dl { display: grid; grid-template-columns: minmax(6rem, auto) minmax(0, 1fr); gap: 0.4rem 0.75rem; margin: 0; }
+.ws-raw-docx-preview dt { color: var(--text-muted); }
+.ws-raw-docx-preview dd { margin: 0; overflow-wrap: anywhere; }
+.ws-raw-docx-preview__content { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ws-side { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 
 /* ---------- Side: actions, metadata, proses ---------- */

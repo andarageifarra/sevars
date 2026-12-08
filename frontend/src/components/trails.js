@@ -63,6 +63,7 @@ export function canonicalTrailIndexForIncoming(status) {
     verified: 1,
     disposed: 2,
     in_progress: 2,
+    completed: 4,
     archived: DOCUMENT_TRAIL_STEPS.length,
   }
   return map[status] ?? 0

@@ -4,7 +4,6 @@ namespace App\Http\Requests;
 
 use App\Models\LetterTemplate;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreLetterTemplateRequest extends FormRequest
 {
@@ -21,10 +20,7 @@ class StoreLetterTemplateRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:128'],
             'category' => ['nullable', 'string', 'max:128'],
-            'type' => ['sometimes', 'string', Rule::in(['resmi', 'dinas', 'internal'])],
-            'body' => ['required', 'string', 'max:50000'],
-            'status' => ['sometimes', 'string', Rule::in(LetterTemplate::allowedStatuses())],
-            'metadata' => ['sometimes', 'nullable', 'array'],
+            'docx_file' => ['required', 'file', 'mimes:docx', 'max:20480'],
         ];
     }
 }

@@ -22,7 +22,7 @@ class OutgoingLetterDocumentService
         $path = $this->path($letter);
         $disk = Storage::disk('local');
 
-        if ($disk->exists($path)) {
+        if ($disk->exists($path) && ($letter->updated_at === null || $disk->lastModified($path) >= $letter->updated_at->getTimestamp())) {
             return $path;
         }
 
@@ -44,9 +44,16 @@ class OutgoingLetterDocumentService
 
         $verificationUrl = rtrim(config('app.frontend_url'), '/').'/verifikasi/'.$qr->code;
         $templateMetadata = $letter->template?->metadata ?? [];
+        $templatePath = $letter->template_source_path ?? ($templateMetadata['word_template_path'] ?? null);
+        $variantPaths = $letter->template_source_path === null
+            ? ($templateMetadata['word_template_variant_paths'] ?? $templateMetadata['variant_paths'] ?? [])
+            : [];
+        $templateVariant = $letter->template_source_path === null ? $letter->template_variant : null;
         $masterHeaderHtml = $this->masterTemplates->headerHtmlForTemplate(
             $templateMetadata['official_template_key'] ?? $letter->template_key,
-            $templateMetadata['word_template_path'] ?? null
+            $templatePath,
+            $variantPaths,
+            $templateVariant
         );
         $qrSvg = (string) QrCode::format('svg')->size(220)->margin(1)->generate($verificationUrl);
         $signatureDataUri = $letter->signer?->signatureImageDataUri();

@@ -111,7 +111,8 @@ class OutgoingLetterPolicy
     public function tte(User $user, OutgoingLetter $letter): bool
     {
         return $user->hasRole('kepala_sekolah')
-            && in_array($letter->status, [OutgoingLetter::STATUS_REVIEWED, OutgoingLetter::STATUS_APPROVED], true);
+            && in_array($letter->status, [OutgoingLetter::STATUS_REVIEWED, OutgoingLetter::STATUS_APPROVED], true)
+            && $letter->signature_type === null;
     }
 
     /**

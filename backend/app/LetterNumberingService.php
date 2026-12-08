@@ -2,8 +2,10 @@
 
 namespace App;
 
+use App\Models\Archive;
 use App\Models\LetterNumberCounter;
 use App\Models\OutgoingLetter;
+use Illuminate\Support\Facades\DB;
 
 class LetterNumberingService
 {
@@ -30,6 +32,57 @@ class LetterNumberingService
         return sprintf('%s-%d-%04d', $direction === 'incoming' ? 'IN' : 'OUT', $year, $next);
     }
 
+    public function previewClassifiedOutgoingAgenda(int $classificationCodeId, string $code): string
+    {
+        $next = max(
+            (int) LetterNumberCounter::query()
+                ->where('series', $this->classifiedOutgoingSeries($classificationCodeId))
+                ->where('year', 0)
+                ->value('last_number'),
+            $this->classifiedOutgoingBaseline($classificationCodeId),
+        ) + 1;
+
+        return sprintf('%s/%04d', $code, $next);
+    }
+
+    /**
+     * Allocate a classification-specific outgoing agenda sequence.
+     *
+     * @return array{sequence: int, number: string}
+     */
+    public function nextClassifiedOutgoingAgenda(int $classificationCodeId, string $code): array
+    {
+        $series = $this->classifiedOutgoingSeries($classificationCodeId);
+        $baseline = $this->classifiedOutgoingBaseline($classificationCodeId);
+
+        DB::table('letter_number_counters')->insertOrIgnore([
+            'series' => $series,
+            'year' => 0,
+            'last_number' => $baseline,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $counter = LetterNumberCounter::query()
+            ->where('series', $series)
+            ->where('year', 0)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        if ($counter->last_number < $baseline) {
+            $counter->last_number = $baseline;
+            $counter->save();
+        }
+
+        $counter->increment('last_number');
+        $sequence = (int) $counter->fresh()->last_number;
+
+        return [
+            'sequence' => $sequence,
+            'number' => sprintf('%s/%04d', $code, $sequence),
+        ];
+    }
+
     public function previewOfficialNumber(string $code, string $security, int $year, int $month): string
     {
         $next = (int) LetterNumberCounter::query()
@@ -54,24 +107,40 @@ class LetterNumberingService
 
     private function nextCounter(string $series, int $year): int
     {
-        $counter = LetterNumberCounter::query()
-            ->where('series', $series)
-            ->where('year', $year)
-            ->lockForUpdate()
-            ->first();
-
-        if ($counter === null) {
-            $counter = LetterNumberCounter::query()->create([
+        return DB::transaction(function () use ($series, $year): int {
+            DB::table('letter_number_counters')->insertOrIgnore([
                 'series' => $series,
                 'year' => $year,
                 'last_number' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
-            $counter = LetterNumberCounter::query()->whereKey($counter->id)->lockForUpdate()->firstOrFail();
-        }
 
-        $counter->increment('last_number');
+            $counter = LetterNumberCounter::query()
+                ->where('series', $series)
+                ->where('year', $year)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        return $counter->fresh()->last_number;
+            $counter->increment('last_number');
+
+            return (int) $counter->fresh()->last_number;
+        });
+    }
+
+    private function classifiedOutgoingSeries(int $classificationCodeId): string
+    {
+        return 'agenda-out-class-'.$classificationCodeId;
+    }
+
+    private function classifiedOutgoingBaseline(int $classificationCodeId): int
+    {
+        return max(
+            Archive::query()->where('classification_code_id', $classificationCodeId)->count(),
+            (int) OutgoingLetter::query()
+                ->where('classification_code_id', $classificationCodeId)
+                ->max('agenda_sequence'),
+        );
     }
 
     private function romanMonth(int $month): string

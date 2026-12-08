@@ -264,15 +264,26 @@ class ArchiveFlowTest extends TestCase
         $outgoing = OutgoingLetter::factory()->create([
             'status' => OutgoingLetter::STATUS_ISSUED,
             'subject' => 'ArsipKeluarUnik',
+            'category_id' => $m['category']->id,
+            'classification_code_id' => $m['classification']->id,
             'created_by' => $this->staf->id,
         ]);
-        $this->postJson("/api/v1/outgoing-letters/{$outgoing->id}/archive", $this->retentionPayload())->assertCreated();
+        $otherCategory = Category::factory()->create();
+        $otherClassification = ClassificationCode::factory()->create();
+        $this->postJson("/api/v1/outgoing-letters/{$outgoing->id}/archive", [
+            ...$this->retentionPayload(),
+            'category_id' => $otherCategory->id,
+            'classification_code_id' => $otherClassification->id,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.category.id', $m['category']->id)
+            ->assertJsonPath('data.classification.id', $m['classification']->id);
 
         $this->getJson('/api/v1/archives?type=outgoing')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/v1/archives?type=incoming')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/v1/archives?search=ArsipKeluarUnik')->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson("/api/v1/archives?category_id={$m['category']->id}")->assertOk()->assertJsonCount(1, 'data');
-        $this->getJson("/api/v1/archives?classification_code_id={$m['classification']->id}")->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("/api/v1/archives?category_id={$m['category']->id}")->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson("/api/v1/archives?classification_code_id={$m['classification']->id}")->assertOk()->assertJsonCount(2, 'data');
     }
 
     public function test_year_filter_matches_incoming_and_outgoing_numbering_years(): void

@@ -30,7 +30,9 @@ class ArchiveController extends Controller
         if (! $user->hasRole('admin', 'staf_tu')) {
             $query->where(fn ($q) => $q
                 ->whereHasMorph('archivable', IncomingLetter::class, fn ($sq) => $sq
-                    ->whereHas('dispositions', fn ($d) => $d->where('to_user_id', $user->id)))
+                    ->whereHas('dispositions', fn ($d) => $d
+                        ->where('to_user_id', $user->id)
+                        ->orWhere('from_user_id', $user->id)))
                 ->orWhereHasMorph('archivable', OutgoingLetter::class, fn ($sq) => $sq
                     ->whereIn('status', OutgoingLetterPolicy::kepalaVisibleStatuses())));
         }

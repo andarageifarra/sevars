@@ -44,6 +44,12 @@ class OutgoingLetterResource extends JsonResource
             ]),
             'template_name' => $this->template_name,
             'template_key' => $this->template_key,
+            'template_variant' => $this->template_variant,
+            'is_raw_docx' => $this->template_source_path !== null,
+            'is_uploaded_docx' => str_starts_with(
+                (string) $this->template_source_path,
+                'templates/uploads/'
+            ),
             'classification_code' => $this->whenLoaded('classificationCode', fn () => [
                 'id' => $this->classificationCode->id,
                 'code' => $this->classificationCode->code,
@@ -52,6 +58,12 @@ class OutgoingLetterResource extends JsonResource
             'classification_code_id' => $this->classification_code_id,
             'classification_code_snapshot' => $this->classification_code_snapshot,
             'security_classification' => $this->security_classification,
+            'category_id' => $this->category_id,
+            'category' => $this->whenLoaded('category', fn () => $this->category === null ? null : [
+                'id' => $this->category->id,
+                'name' => $this->category->name,
+                'code' => $this->category->code,
+            ]),
             'priority' => $this->priority,
             'status' => $this->status,
             'signing_mode' => $this->signing_mode,

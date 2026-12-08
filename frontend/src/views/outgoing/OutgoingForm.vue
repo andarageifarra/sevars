@@ -8,16 +8,17 @@ import {
   getNextOutgoingNumbers,
   getOutgoingLetter,
   getOutgoingWordPreview,
-  getTemplate,
   listTemplates,
   submitOutgoingLetter,
   updateOutgoingLetter,
 } from '@/api/outgoing'
-import { listAllClassifications } from '@/api/archive'
+import { listAllCategories, listAllClassifications } from '@/api/archive'
 import AppButton from '@/components/AppButton.vue'
+import AppSelect from '@/components/AppSelect.vue'
 import ClassificationPicker from '@/components/ClassificationPicker.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import OutgoingDocumentEditor from '@/components/OutgoingDocumentEditor.vue'
+import LoadingOverlay from '@/components/LoadingOverlay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TextInput from '@/components/TextInput.vue'
 
@@ -25,17 +26,35 @@ const route = useRoute()
 const router = useRouter()
 const isEdit = computed(() => Boolean(route.params.id))
 
+function localDateValue() {
+  const date = new Date()
+  const offset = date.getTimezoneOffset() * 60000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10)
+}
+
 const form = ref({
   template_id: '',
+  category_id: '',
   classification_code_id: '',
+  registration_number: '',
+  letter_number: '',
   subject: '',
-  content: '',
+  recipient_name: '',
+  recipient_position: '',
+  recipient_institution: '',
+  recipient_address: '',
+  letter_date: localDateValue(),
+  placeholder_values: {},
 })
 const templates = ref([])
 const selectedTemplate = ref(null)
 const selectedVariant = ref('')
+const categories = ref([])
 const classificationCodes = ref([])
-const templateLoading = ref(false)
+const agendaPreview = ref('')
+const officialNumberPreview = ref('')
+const agendaPreviewError = ref('')
+const agendaPreviewLoading = ref(false)
 const loading = ref(true)
 const saving = ref(false)
 const downloading = ref(false)
@@ -43,20 +62,70 @@ const loadError = ref('')
 const formError = ref('')
 const fieldErrors = ref({})
 const initialSnapshot = ref(null)
-const templateDetailCache = new Map()
-let templateLoadSequence = 0
-let templateRequestController = null
-let templatePrefetchController = null
-let skipTemplateReset = false
+const showLeaveConfirmation = ref(false)
+let resolveLeaveConfirmation = null
+let agendaRequestSequence = 0
+let agendaRequestController = null
+const savedAgendaMetadata = ref(null)
 
 const templateOptions = computed(() => templates.value
   .filter((template) => template.status === 'active' && template.metadata?.word_template_path)
-  .map((template) => ({
-    value: String(template.id),
-    label: template.metadata.word_template_path.split(/[\\/]/).pop()?.replace(/\.docx$/i, '') || template.name,
-    variants: template.document_variants ?? [],
-  })))
-const isSppd = computed(() => selectedTemplate.value?.metadata?.official_template_key === 'surat-perjalanan-dinas')
+  .flatMap((template) => {
+    const templateName = template.metadata.word_template_original_name?.replace(/\.docx$/i, '')
+      || template.metadata.word_template_path.split(/[\\/]/).pop()?.replace(/\.docx$/i, '')
+      || template.name
+    const variants = template.document_variants ?? []
+    const choices = variants.length ? variants : [{ id: '', label: '' }]
+
+    return choices.map((variant) => ({
+      value: `${template.id}:${variant.id}`,
+      templateId: String(template.id),
+      variantId: String(variant.id ?? ''),
+      label: variant.label ? `${templateName} — ${variant.label}` : templateName,
+      placeholders: template.placeholders ?? [],
+    }))
+  }))
+const selectedTemplateOption = computed({
+  get: () => selectedTemplate.value?.value ?? '',
+  set: (value) => selectTemplate(templateOptions.value.find((option) => option.value === value) ?? null),
+})
+const systemPlaceholders = new Set([
+  'letter_number', 'nomor_surat', 'nomor', 'registration_number', 'agenda_number',
+  'subject', 'perihal', 'recipient', 'recipient_name', 'penerima', 'recipient_position',
+  'recipient_institution', 'recipient_address', 'date', 'issued_date', 'tanggal',
+  'tanggal_surat', 'letter_date', 'content', 'body', 'isi',
+])
+const customPlaceholders = computed(() => (selectedTemplate.value?.placeholders ?? [])
+  .filter((name) => !systemPlaceholders.has(name)))
+const canSave = computed(() => Boolean(
+  form.value.category_id
+  && form.value.classification_code_id
+  && form.value.subject.trim()
+  && selectedTemplate.value,
+))
+const categoryOptions = computed(() => {
+  const categoriesById = new Map(categories.value.map((category) => [String(category.id), category]))
+  return categories.value.map((category) => {
+    const path = []
+    const visited = new Set()
+    let current = category
+    while (current && !visited.has(String(current.id))) {
+      visited.add(String(current.id))
+      path.unshift(`${current.code ? `${current.code} — ` : ''}${current.name}`)
+      current = current.parent_id === null || current.parent_id === undefined
+        ? null
+        : categoriesById.get(String(current.parent_id))
+    }
+
+    return { value: String(category.id), label: path.join(' / ') }
+  })
+})
+const displayedAgendaNumber = computed(() => {
+  const currentMetadata = JSON.stringify(form.value.classification_code_id)
+  if (isEdit.value && savedAgendaMetadata.value === currentMetadata) return form.value.registration_number
+  if (agendaPreviewLoading.value) return 'Menghitung nomor…'
+  return agendaPreview.value
+})
 const hasUnsavedChanges = computed(() => initialSnapshot.value !== null
   && initialSnapshot.value !== currentSnapshot())
 
@@ -64,157 +133,96 @@ function currentSnapshot() {
   return JSON.stringify(form.value)
 }
 
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#039;',
-  })[character])
+function emptyPlaceholderValues(template) {
+  return Object.fromEntries((template.placeholders ?? [])
+    .filter((name) => !systemPlaceholders.has(name))
+    .map((name) => [name, '']))
 }
 
-function normalizeContent(content) {
-  const value = String(content ?? '')
-  if (/<\s*(?:p|div|table|ol|ul|h[1-6])\b/i.test(value)) return value
-
-  return value.split(/\r?\n/).map((line) => `<p>${escapeHtml(line) || '<br>'}</p>`).join('')
+function placeholderLabel(name) {
+  return name.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-function templateDetailCacheKey(id, variant = '') {
-  return `${id}:${variant || 'default'}`
-}
+async function loadAgendaPreview() {
+  const sequence = ++agendaRequestSequence
+  agendaRequestController?.abort()
+  agendaRequestController = null
+  agendaPreviewError.value = ''
+  agendaPreviewLoading.value = false
+  officialNumberPreview.value = ''
 
-async function preloadTemplateDetails(options, signal) {
-  const entries = []
-  const seen = new Set()
-  for (const template of options) {
-    if (template.status !== 'active' || !template.metadata?.word_template_path || seen.has(String(template.id))) continue
-    seen.add(String(template.id))
-    const variants = template.document_variants?.length
-      ? template.document_variants.map((variant) => variant.id)
-      : ['']
-    for (const variant of variants) entries.push({ id: String(template.id), variant })
-  }
-
-  let nextEntry = 0
-  const workers = Array.from({ length: Math.min(3, entries.length) }, async () => {
-    while (nextEntry < entries.length) {
-      const entry = entries[nextEntry++]
-      const cacheKey = templateDetailCacheKey(entry.id, entry.variant)
-      if (templateDetailCache.has(cacheKey)) continue
-      try {
-        const { data } = await getTemplate(entry.id, {
-          params: entry.variant ? { variant: entry.variant } : {},
-          signal,
-        })
-        if (signal.aborted) return
-        templateDetailCache.set(cacheKey, data.data)
-      } catch (error) {
-        if (signal.aborted) return
-        console.warn(`Preload master template ${entry.id} gagal:`, toApiError(error).message)
-      }
-    }
-  })
-  await Promise.all(workers)
-}
-
-async function loadTemplateDetail(id, replaceContent = true, variant = '') {
-  const sequence = ++templateLoadSequence
-  templateRequestController?.abort()
-  templateRequestController = null
-  formError.value = ''
-  if (!id) {
-    selectedTemplate.value = null
-    if (replaceContent) form.value.content = ''
-    templateLoading.value = false
-    return
-  }
-
-  const cached = templateDetailCache.get(templateDetailCacheKey(id, variant))
-  if (cached) {
-    selectedTemplate.value = cached
-    if (replaceContent) {
-      if (cached.metadata?.word_template_path && !cached.document_html?.trim()) {
-        formError.value = 'Isi format surat tidak tersedia. Muat ulang halaman atau hubungi administrator.'
-      } else {
-        form.value.content = cached.document_html || normalizeContent(cached.body)
-      }
-    }
-    templateLoading.value = false
+  if (!form.value.category_id || !form.value.classification_code_id) {
+    agendaPreview.value = ''
+    officialNumberPreview.value = ''
     return
   }
 
   const controller = new AbortController()
-  templateRequestController = controller
-  selectedTemplate.value = null
-  templateLoading.value = true
-  if (replaceContent) form.value.content = ''
+  agendaRequestController = controller
+  agendaPreview.value = ''
+  agendaPreviewLoading.value = true
 
   try {
-    const { data } = await getTemplate(id, {
-      params: variant ? { variant } : {},
-      signal: controller.signal,
-    })
-    if (sequence !== templateLoadSequence) return
-    selectedTemplate.value = data.data
-    templateDetailCache.set(templateDetailCacheKey(id, variant), data.data)
-    if (replaceContent) {
-      const masterContent = data.data.document_html
-      if (data.data.metadata?.word_template_path && !masterContent?.trim()) {
-        formError.value = 'Isi format surat tidak tersedia. Muat ulang halaman atau hubungi administrator.'
-        return
-      }
-      form.value.content = masterContent || normalizeContent(data.data.body)
+    const { data } = await getNextOutgoingNumbers(
+      form.value.classification_code_id,
+      'B',
+      form.value.category_id,
+      controller.signal,
+    )
+    if (sequence === agendaRequestSequence) {
+      agendaPreview.value = data.data.registration_number
+      officialNumberPreview.value = data.data.letter_number
     }
   } catch (error) {
-    if (sequence === templateLoadSequence && !controller.signal.aborted) {
-      formError.value = toApiError(error).message
+    if (sequence === agendaRequestSequence && !controller.signal.aborted) {
+      agendaPreviewError.value = toApiError(error).message
     }
   } finally {
-    if (sequence === templateLoadSequence) {
-      templateLoading.value = false
-      if (templateRequestController === controller) templateRequestController = null
+    if (sequence === agendaRequestSequence && agendaRequestController === controller) {
+      agendaRequestController = null
+      agendaPreviewLoading.value = false
     }
   }
 }
 
-async function reloadMasterDocument() {
-  if (!form.value.template_id || templateLoading.value || !selectedTemplate.value) return
-  if (!window.confirm('Isi dokumen saat ini akan diganti dengan isi bawaan format surat. Lanjutkan?')) return
-  await loadTemplateDetail(form.value.template_id, true, selectedVariant.value)
-}
-
-watch(() => form.value.template_id, async (id) => {
-  const shouldReset = !skipTemplateReset
-  skipTemplateReset = false
-  await loadTemplateDetail(id, shouldReset, selectedVariant.value)
-})
+watch(
+  [() => form.value.category_id, () => form.value.classification_code_id],
+  loadAgendaPreview,
+)
 
 async function loadExisting() {
-  const { data } = await getOutgoingLetter(route.params.id)
+  const { data } = await getOutgoingLetter(route.params.id, { skipGlobalLoading: true })
   const letter = data.data
   form.value = {
     template_id: String(letter.template?.id ?? ''),
+    category_id: String(letter.category_id ?? letter.category?.id ?? ''),
     classification_code_id: String(letter.classification_code_id ?? letter.classification_code?.id ?? ''),
+    registration_number: letter.registration_number ?? '',
+    letter_number: letter.letter_number ?? '',
     subject: letter.subject ?? '',
-    content: normalizeContent(letter.content),
+    recipient_name: letter.recipient_name ?? '',
+    recipient_position: letter.recipient_position ?? '',
+    recipient_institution: letter.recipient_institution ?? '',
+    recipient_address: letter.recipient_address ?? '',
+    letter_date: letter.placeholder_values?.letter_date ?? localDateValue(),
+    placeholder_values: letter.placeholder_values ?? {},
   }
-  selectedVariant.value = templateOptions.value
-    .find((template) => template.value === form.value.template_id)?.variants[0]?.id ?? ''
-  skipTemplateReset = true
+  const templateId = form.value.template_id
+  const template = templateOptions.value.find((option) => (
+    option.templateId === templateId
+    && option.variantId === String(letter.template_variant ?? '')
+  )) ?? templateOptions.value.find((option) => option.templateId === templateId)
+  selectedTemplate.value = template ?? null
+  savedAgendaMetadata.value = JSON.stringify(form.value.classification_code_id)
+  selectedVariant.value = template?.variantId ?? ''
 }
 
 async function handleSubmit(action = 'draft') {
   if (saving.value) return
   fieldErrors.value = {}
   formError.value = ''
-  if (!form.value.template_id || !form.value.classification_code_id || !form.value.subject.trim() || !form.value.content.trim()) {
-    formError.value = 'Pilih template, klasifikasi arsip, perihal, dan isi dokumen sebelum menyimpan.'
-    return
-  }
-  if (templateLoading.value) {
-    formError.value = 'Tunggu sampai template selesai dimuat.'
+  if (!form.value.template_id || !form.value.category_id || !form.value.classification_code_id || !form.value.subject.trim()) {
+    formError.value = 'Pilih kategori arsip, klasifikasi, template, dan perihal sebelum menyimpan.'
     return
   }
 
@@ -222,9 +230,18 @@ async function handleSubmit(action = 'draft') {
   try {
     const payload = new FormData()
     payload.append('template_id', form.value.template_id)
+    if (selectedVariant.value) payload.append('template_variant', selectedVariant.value)
+    payload.append('category_id', form.value.category_id)
     payload.append('classification_code_id', form.value.classification_code_id)
     payload.append('subject', form.value.subject)
-    payload.append('content', form.value.content)
+    payload.append('recipient_name', form.value.recipient_name)
+    payload.append('recipient_position', form.value.recipient_position)
+    payload.append('recipient_institution', form.value.recipient_institution)
+    payload.append('recipient_address', form.value.recipient_address)
+    payload.append('letter_date', form.value.letter_date)
+    Object.entries(form.value.placeholder_values).forEach(([key, value]) => {
+      payload.append(`placeholder_values[${key}]`, value ?? '')
+    })
     let letterId
     if (isEdit.value) {
       letterId = route.params.id
@@ -261,16 +278,22 @@ async function downloadWordPreview() {
   try {
     const { data } = await getOutgoingWordPreview({
       template_id: form.value.template_id,
+      template_variant: selectedVariant.value,
       classification_code_id: form.value.classification_code_id,
       subject: form.value.subject,
-      content: form.value.content,
+      recipient_name: form.value.recipient_name,
+      recipient_position: form.value.recipient_position,
+      recipient_institution: form.value.recipient_institution,
+      recipient_address: form.value.recipient_address,
+      letter_date: form.value.letter_date,
+      placeholder_values: form.value.placeholder_values,
     })
     const url = URL.createObjectURL(new Blob([data], {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'pratinjau-surat-keluar.docx'
+    link.download = 'surat-keluar.docx'
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -282,63 +305,73 @@ async function downloadWordPreview() {
   }
 }
 
+function cancelLeave() {
+  showLeaveConfirmation.value = false
+  resolveLeaveConfirmation?.(false)
+  resolveLeaveConfirmation = null
+}
+
+function confirmLeave() {
+  showLeaveConfirmation.value = false
+  resolveLeaveConfirmation?.(true)
+  resolveLeaveConfirmation = null
+}
+
 onBeforeRouteLeave(() => {
   if (saving.value || !hasUnsavedChanges.value) return true
-  return window.confirm('Perubahan dokumen belum disimpan. Yakin meninggalkan halaman ini?')
+  showLeaveConfirmation.value = true
+  return new Promise((resolve) => {
+    resolveLeaveConfirmation = resolve
+  })
 })
 
 onMounted(async () => {
   try {
-    const [{ data: templateResponse }, classifications] = await Promise.all([
-      listTemplates({ per_page: 100 }),
-      listAllClassifications({ active_only: true }),
+    const [{ data: templateResponse }, classifications, categoryData] = await Promise.all([
+      listTemplates({ per_page: 100 }, { skipGlobalLoading: true }),
+      listAllClassifications({ active_only: true }, { skipGlobalLoading: true }),
+      listAllCategories({}, { skipGlobalLoading: true }),
     ])
     templates.value = templateResponse.data ?? []
     classificationCodes.value = classifications
-    templatePrefetchController = new AbortController()
-    await preloadTemplateDetails(templates.value, templatePrefetchController.signal)
+    categories.value = categoryData
     if (isEdit.value) await loadExisting()
   } catch (error) {
-    if (!templatePrefetchController?.signal.aborted) loadError.value = toApiError(error).message
+    loadError.value = toApiError(error).message
   } finally {
     loading.value = false
     initialSnapshot.value = currentSnapshot()
   }
 })
 
-function selectTemplate(id, variantId = '') {
-  const nextId = String(id)
-  const template = templateOptions.value.find((option) => option.value === nextId)
-  const nextVariant = variantId || template?.variants[0]?.id || ''
-  if (nextId === String(form.value.template_id) && nextVariant === selectedVariant.value) return
+function selectTemplate(option) {
+  const nextId = option?.templateId ?? ''
+  const nextVariant = option?.variantId ?? ''
+  if (nextId === form.value.template_id && nextVariant === selectedVariant.value) return
 
-  templateLoadSequence++
-  templateRequestController?.abort()
-  templateRequestController = null
   formError.value = ''
-  selectedTemplate.value = null
-  templateLoading.value = Boolean(nextId)
-  form.value.content = ''
-  selectedVariant.value = nextVariant
-  if (nextId === String(form.value.template_id)) {
-    void loadTemplateDetail(nextId, true, nextVariant)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+
+  if (!nextId) {
+    selectedVariant.value = ''
+    selectedTemplate.value = null
+    form.value.placeholder_values = {}
+    form.value.template_id = nextId
     return
   }
 
+  const sameTemplate = form.value.template_id === nextId
+  selectedVariant.value = nextVariant
+  selectedTemplate.value = option
   form.value.template_id = nextId
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (!sameTemplate) {
+    form.value.placeholder_values = emptyPlaceholderValues(option)
+  }
 }
 
 onBeforeUnmount(() => {
-  templateLoadSequence++
-  templateRequestController?.abort()
-  templatePrefetchController?.abort()
+  agendaRequestSequence++
+  agendaRequestController?.abort()
 })
-
-function printDocument() {
-  window.print()
-}
 </script>
 
 <template>
@@ -353,94 +386,119 @@ function printDocument() {
       back-to="/app/surat-keluar"
     />
 
-    <div v-if="loading" class="outgoing-form-loading" role="status">Memuat dokumen…</div>
+    <LoadingOverlay v-if="loading" />
     <EmptyState v-else-if="loadError" title="Gagal memuat data" :description="loadError">
       <template #action><AppButton variant="secondary" to="/app/surat-keluar">Kembali</AppButton></template>
     </EmptyState>
 
     <form v-else class="outgoing-form" @submit.prevent="handleSubmit('draft')">
       <div v-if="formError" class="outgoing-form__error" role="alert">{{ formError }}</div>
-      <p v-if="templateLoading" class="outgoing-form__loading" role="status">Memuat format surat…</p>
-
-      <OutgoingDocumentEditor
-        :key="`${form.template_id || 'no-template'}:${selectedVariant || 'default'}`"
-        v-model="form.content"
-        :is-sppd="isSppd"
-        :master-header-html="selectedTemplate?.document_header_html || ''"
-        :master-page-setup="selectedTemplate?.document_page_setup || null"
-        :templates="templateOptions"
-        :template-id="form.template_id"
-        :variant-id="selectedVariant"
-        show-ribbon
-        :readonly="!form.template_id || templateLoading || !selectedTemplate"
-        @select-template="selectTemplate"
-      >
-        <template #template-panel>
-          <div class="outgoing-form__metadata" aria-label="Metadata pengarsipan surat">
-            <ClassificationPicker
-              v-model="form.classification_code_id"
-              label="Klasifikasi Arsip"
-              :classifications="classificationCodes"
-              required
-              :error="fieldErrors.classification_code_id || ''"
-            />
-            <TextInput
-              v-model="form.subject"
-              label="Perihal"
-              placeholder="Ringkasan isi surat"
-              required
-              :error="fieldErrors.subject || ''"
-            />
-            <div class="outgoing-form__template-actions">
-              <AppButton
-                type="button"
-                variant="secondary"
-                :loading="downloading"
-                :disabled="!form.template_id || !form.content || templateLoading"
-                @click="downloadWordPreview"
-              >
-                <Download aria-hidden="true" /> Unduh Word (.docx)
-              </AppButton>
-              <AppButton
-                type="button"
-                variant="secondary"
-                :disabled="!form.content"
-                @click="printDocument"
-              >
-                Cetak / PDF
-              </AppButton>
-              <AppButton
-                type="button"
-                variant="secondary"
-                :loading="saving"
-                :disabled="!form.template_id || !form.classification_code_id || !form.subject.trim() || !form.content.trim()"
-                @click="handleSubmit('draft')"
-              >
-                Simpan Draf
-              </AppButton>
-              <AppButton
-                type="button"
-                variant="primary"
-                :loading="saving"
-                :disabled="!form.template_id || !form.classification_code_id || !form.subject.trim() || !form.content.trim()"
-                @click="handleSubmit('submit')"
-              >
-                Ajukan
-              </AppButton>
-              <AppButton
-                v-if="selectedTemplate?.metadata?.word_template_path"
-                type="button"
-                variant="ghost"
-                :disabled="templateLoading"
-                @click="reloadMasterDocument"
-              >
-                Kembalikan Isi Bawaan
-              </AppButton>
-            </div>
+      <section class="outgoing-form__section" aria-labelledby="outgoing-fields-heading">
+        <h2 id="outgoing-fields-heading">Data surat</h2>
+        <div class="outgoing-form__fields">
+          <AppSelect
+            v-model="selectedTemplateOption"
+            class="outgoing-form__wide"
+            label="Template DOCX"
+            placeholder="Pilih template surat"
+            :options="templateOptions"
+            :error="fieldErrors.template_id || ''"
+            required
+            :allow-empty="false"
+          />
+          <div class="outgoing-form__number" aria-live="polite">
+            <span class="sev-field__label">Nomor surat</span>
+            <strong>{{ form.letter_number || officialNumberPreview || 'Dibuat saat surat diterbitkan' }}</strong>
+            <span>Nomor agenda: {{ displayedAgendaNumber || 'Pilih kategori dan klasifikasi' }}</span>
+            <p v-if="agendaPreviewError" class="sev-field__error" role="alert">
+              Gagal memuat nomor otomatis. {{ agendaPreviewError }}
+              <button type="button" class="outgoing-form__retry" @click="loadAgendaPreview">Coba lagi</button>
+            </p>
           </div>
-        </template>
-      </OutgoingDocumentEditor>
+          <AppSelect
+            v-model="form.category_id"
+            label="Kategori Arsip"
+            placeholder="Pilih kategori arsip"
+            :options="categoryOptions"
+            required
+            :error="fieldErrors.category_id || ''"
+          />
+          <ClassificationPicker
+            v-model="form.classification_code_id"
+            label="Klasifikasi Arsip"
+            :classifications="classificationCodes"
+            required
+            :error="fieldErrors.classification_code_id || ''"
+          />
+          <TextInput
+            v-model="form.subject"
+            label="Perihal"
+            placeholder="Ringkasan isi surat"
+            required
+            :error="fieldErrors.subject || ''"
+          />
+          <TextInput v-model="form.recipient_name" label="Nama penerima" />
+          <TextInput v-model="form.recipient_position" label="Jabatan penerima" />
+          <TextInput v-model="form.recipient_institution" label="Instansi penerima" />
+          <TextInput v-model="form.recipient_address" label="Alamat penerima" />
+          <label class="outgoing-form__plain-field">
+            <span>Tanggal surat</span>
+            <input v-model="form.letter_date" type="date">
+          </label>
+          <TextInput
+            v-for="name in customPlaceholders"
+            :key="name"
+            v-model="form.placeholder_values[name]"
+            :label="placeholderLabel(name)"
+          />
+        </div>
+      </section>
+      <EmptyState
+        v-if="templateOptions.length === 0"
+        title="Belum ada template DOCX"
+        description="Unggah file template DOCX di menu Template Surat sebelum membuat surat."
+      />
+
+      <div v-if="selectedTemplate" class="outgoing-form__actions">
+        <AppButton
+          type="button"
+          variant="secondary"
+          :loading="downloading"
+          :disabled="!canSave"
+          @click="downloadWordPreview"
+        >
+          <Download aria-hidden="true" /> Unduh Word (.docx)
+        </AppButton>
+        <AppButton
+          type="button"
+          variant="secondary"
+          :loading="saving"
+          :disabled="!canSave"
+          @click="handleSubmit('draft')"
+        >
+          Simpan Draf
+        </AppButton>
+        <AppButton
+          type="button"
+          variant="primary"
+          :loading="saving"
+          :disabled="!canSave"
+          @click="handleSubmit('submit')"
+        >
+          Ajukan
+        </AppButton>
+      </div>
     </form>
+    <ConfirmDialog
+      :open="showLeaveConfirmation"
+      title="Perubahan belum disimpan"
+      message="Ada perubahan yang belum disimpan. Apakah Anda yakin ingin meninggalkan halaman ini?"
+      cancel-label="Batal"
+      confirm-label="Tetap Tinggalkan"
+      danger
+      @close="cancelLeave"
+      @confirm="confirmLeave"
+    />
   </div>
 </template>
 
@@ -448,7 +506,7 @@ function printDocument() {
 .outgoing-form {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.75rem;
 }
 .outgoing-form-page { gap: 0.45rem !important; }
 .outgoing-form-page :deep(.sev-page-header) {
@@ -456,31 +514,83 @@ function printDocument() {
   border-bottom: 0 !important;
 }
 .outgoing-form-page :deep(.sev-breadcrumb ol) { margin-bottom: 0.125rem; }
-.outgoing-form__metadata {
+.outgoing-form__section {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+.outgoing-form__section h2 {
+  margin: 0 0 0.85rem;
+  color: var(--text-primary, #1b2b3d);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.outgoing-form__fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
-  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1rem;
 }
-.outgoing-form__template-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+.outgoing-form__wide,
+.outgoing-form__number {
+  grid-column: 1 / -1;
+}
+.outgoing-form__number {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle, #f8fafc);
+}
+.outgoing-form__number strong { overflow-wrap: anywhere; }
+.outgoing-form__number > span:last-of-type { color: var(--text-muted); font-size: var(--text-xs); }
+.outgoing-form__number p { margin: 0.2rem 0 0; }
+.outgoing-form__plain-field {
+  display: grid;
   gap: 0.35rem;
-  padding-top: 0.45rem;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
 }
-.outgoing-form__template-actions :deep(.sev-btn) {
+.outgoing-form__plain-field input {
   width: 100%;
-  white-space: normal;
-  border-top: 1px solid var(--border);
+  min-width: 0;
+  min-height: 2.375rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-doc);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
 }
-.outgoing-form__loading,
-.outgoing-form-loading { color: var(--text-muted); font-size: var(--text-sm); }
+.outgoing-form__retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.outgoing-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
 .outgoing-form__error {
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
+}
+@media (max-width: 700px) {
+  .outgoing-form__fields { grid-template-columns: minmax(0, 1fr); }
+  .outgoing-form__wide,
+  .outgoing-form__number { grid-column: auto; }
+  .outgoing-form__actions { justify-content: stretch; }
+  .outgoing-form__actions :deep(.sev-btn) { flex: 1 1 100%; }
 }
 </style>

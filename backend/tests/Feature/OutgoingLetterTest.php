@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Archive;
+use App\Models\Category;
 use App\Models\ClassificationCode;
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
@@ -48,7 +50,12 @@ class OutgoingLetterTest extends TestCase
     {
         return LetterTemplate::factory()->create([
             'body' => 'Menugaskan {{nama}} pada {{tanggal}}.',
+            'placeholders' => ['nama', 'tanggal'],
             'created_by' => $this->admin->id,
+            'metadata' => [
+                'official_template_key' => 'surat-edaran',
+                'word_template_path' => 'templates/word/Format Edaran.docx',
+            ],
         ]);
     }
 
@@ -82,7 +89,99 @@ class OutgoingLetterTest extends TestCase
         ]);
     }
 
-    public function test_kepala_can_view_master_header_on_outgoing_letter_without_template_access(): void
+    public function test_classified_agenda_preview_and_outgoing_sequence_follow_archives_without_changing_incoming_numbers(): void
+    {
+        Sanctum::actingAs($this->staf);
+        $category = Category::factory()->create();
+        $classification = ClassificationCode::factory()->create(['code' => '800', 'title' => 'SDM']);
+        $subclassification = ClassificationCode::factory()->create([
+            'parent_id' => $classification->id,
+            'code' => '800.01',
+            'title' => 'Kepegawaian',
+        ]);
+        Archive::factory()->create([
+            'category_id' => $category->id,
+            'classification_code_id' => $subclassification->id,
+        ]);
+
+        $this->getJson('/api/v1/outgoing-letters/next-numbers?category_id='.$category->id.'&classification_code_id='.$subclassification->id)
+            ->assertOk()
+            ->assertJsonPath('data.registration_number', '800.01/0002');
+
+        $created = $this->postJson('/api/v1/outgoing-letters', [
+            'category_id' => $category->id,
+            'classification_code_id' => $subclassification->id,
+            'subject' => 'Surat klasifikasi',
+            'content' => 'Isi surat.',
+        ])->assertCreated()
+            ->assertJsonPath('data.registration_number', '800.01/0002')
+            ->assertJsonPath('data.agenda_sequence', 2)
+            ->assertJsonPath('data.category_id', $category->id)
+            ->assertJsonPath('data.letter_number', null);
+
+        $this->postJson('/api/v1/outgoing-letters', [
+            'category_id' => $category->id,
+            'classification_code_id' => $subclassification->id,
+            'subject' => 'Surat kedua',
+            'content' => 'Isi surat.',
+        ])->assertCreated()
+            ->assertJsonPath('data.registration_number', '800.01/0003');
+
+        $otherClassification = ClassificationCode::factory()->create(['code' => '900']);
+        $this->postJson('/api/v1/outgoing-letters', [
+            'category_id' => $category->id,
+            'classification_code_id' => $otherClassification->id,
+            'subject' => 'Surat klasifikasi lain',
+            'content' => 'Isi surat.',
+        ])->assertCreated()
+            ->assertJsonPath('data.registration_number', '900/0001');
+
+        $this->getJson('/api/v1/incoming-letters/next-agenda')
+            ->assertOk()
+            ->assertJsonPath('data.registration_number', 'IN-'.now()->format('Y').'-0001');
+    }
+
+    public function test_changing_draft_classification_allocates_a_number_for_the_new_classification(): void
+    {
+        Sanctum::actingAs($this->staf);
+        $category = Category::factory()->create();
+        $firstClassification = ClassificationCode::factory()->create(['code' => '800']);
+        $nextClassification = ClassificationCode::factory()->create(['code' => '900']);
+        $created = $this->postJson('/api/v1/outgoing-letters', [
+            'category_id' => $category->id,
+            'classification_code_id' => $firstClassification->id,
+            'subject' => 'Draf',
+            'content' => 'Isi surat.',
+        ])->assertCreated()->assertJsonPath('data.registration_number', '800/0001');
+
+        $this->patchJson('/api/v1/outgoing-letters/'.$created->json('data.id'), [
+            'classification_code_id' => $nextClassification->id,
+        ])->assertOk()
+            ->assertJsonPath('data.registration_number', '900/0001')
+            ->assertJsonPath('data.classification_code_id', $nextClassification->id)
+            ->assertJsonPath('data.category_id', $category->id);
+    }
+
+    public function test_adding_archive_category_to_legacy_draft_switches_to_classification_agenda_number(): void
+    {
+        Sanctum::actingAs($this->staf);
+        $category = Category::factory()->create();
+        $classification = ClassificationCode::factory()->create(['code' => '800']);
+        $created = $this->postJson('/api/v1/outgoing-letters', [
+            'classification_code_id' => $classification->id,
+            'subject' => 'Draf lama',
+            'content' => 'Isi surat.',
+        ])->assertCreated()
+            ->assertJsonPath('data.registration_number', 'OUT-'.now()->format('Y').'-0001');
+
+        $this->patchJson('/api/v1/outgoing-letters/'.$created->json('data.id'), [
+            'category_id' => $category->id,
+        ])->assertOk()
+            ->assertJsonPath('data.registration_number', '800/0002')
+            ->assertJsonPath('data.category_id', $category->id);
+    }
+
+    public function test_kepala_can_view_outgoing_letter_without_document_html_conversion(): void
     {
         $template = LetterTemplate::factory()->create([
             'metadata' => [
@@ -102,7 +201,8 @@ class OutgoingLetterTest extends TestCase
         $this->getJson("/api/v1/outgoing-letters/{$letter->id}")
             ->assertOk()
             ->assertJsonPath('data.template.id', $template->id)
-            ->assertJsonPath('data.document_header_html', fn (string $html): bool => str_contains($html, 'PEMERINTAH DAERAH PROVINSI JAWA BARAT'));
+            ->assertJsonMissingPath('data.document_header_html')
+            ->assertJsonMissingPath('data.document_page_setup');
 
         $this->getJson("/api/v1/letter-templates/{$template->id}")->assertForbidden();
     }
@@ -142,20 +242,18 @@ class OutgoingLetterTest extends TestCase
             'placeholder_values' => ['nama' => 'Budi', 'tanggal' => '12 Januari 2026'],
         ])->assertCreated();
 
-        $response->assertJsonPath('data.content', 'Menugaskan Budi pada 12 Januari 2026.');
+        $response->assertJsonPath('data.content', '');
         $response->assertJsonPath('data.template.id', $template->id);
         $response->assertJsonPath('data.template_name', $template->name);
     }
 
     public function test_html_document_content_is_sanitized_and_preserved(): void
     {
-        $template = $this->template();
         Sanctum::actingAs($this->staf);
 
         $response = $this->postJson('/api/v1/outgoing-letters', [
             'classification_code_id' => $this->classificationCode()->id,
             'subject' => 'Surat aman',
-            'template_id' => $template->id,
             'content' => '<p onclick="alert(1)">Isi langsung<script>alert(2)</script></p>',
         ])->assertCreated();
 
@@ -165,7 +263,7 @@ class OutgoingLetterTest extends TestCase
         $this->assertStringNotContainsString('<script', $content);
     }
 
-    public function test_word_preview_endpoint_exports_edited_content_over_the_selected_master(): void
+    public function test_word_preview_endpoint_returns_the_selected_raw_master_without_html_injection(): void
     {
         $template = $this->template();
         $template->forceFill([
@@ -187,19 +285,10 @@ class OutgoingLetterTest extends TestCase
 
         $document = $response->streamedContent();
         $this->assertStringStartsWith('PK', $document);
-        $path = tempnam(sys_get_temp_dir(), 'sevars-preview-api-');
-        $this->assertNotFalse($path);
-        file_put_contents($path, $document);
-        try {
-            $zip = new \ZipArchive;
-            $this->assertTrue($zip->open($path));
-            $xml = (string) $zip->getFromName('word/document.xml');
-            $this->assertStringContainsString('Konten pratinjau langsung.', $xml);
-            $this->assertStringContainsString('Menunggu persetujuan Kepala Sekolah', $xml);
-            $zip->close();
-        } finally {
-            unlink($path);
-        }
+        $this->assertSame(
+            file_get_contents(storage_path('app/templates/word/Format Edaran.docx')),
+            $document
+        );
     }
 
     public function test_template_draft_saves_template_fields_and_additional_content_separately_and_in_order(): void
@@ -227,7 +316,7 @@ class OutgoingLetterTest extends TestCase
         ])->assertCreated();
 
         $letter = $response->json('data');
-        $this->assertSame("Menugaskan Budi pada 12 Januari 2026.\n\nCatatan tambahan operator.", $letter['content']);
+        $this->assertSame('Catatan tambahan operator.', $letter['content']);
         $this->assertSame([
             'nama' => 'Budi',
             'tanggal' => '12 Januari 2026',
@@ -246,7 +335,7 @@ class OutgoingLetterTest extends TestCase
 
         $this->assertDatabaseHas('outgoing_letters', [
             'id' => $letter['id'],
-            'content' => "Menugaskan Budi pada 12 Januari 2026.\n\nCatatan tambahan operator.",
+            'content' => 'Catatan tambahan operator.',
             'recipient_name' => 'Siti Aminah',
             'recipient_position' => 'Direktur',
             'recipient_institution' => 'PT Contoh',
@@ -308,7 +397,7 @@ class OutgoingLetterTest extends TestCase
         ])->assertOk();
 
         $fresh = OutgoingLetter::find($letter->json('data.id'));
-        $this->assertSame('Menugaskan Budi pada {{tanggal}}.', $fresh->content);
+        $this->assertSame('', $fresh->content);
     }
 
     public function test_kepala_and_admin_cannot_create_letters(): void

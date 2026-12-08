@@ -1,7 +1,22 @@
 import client from './client'
 
-export function listCategories(params = {}) {
-  return client.get('/categories', { params })
+export function listCategories(params = {}, config = {}) {
+  return client.get('/categories', { ...config, params })
+}
+
+export async function listAllCategories(params = {}, config = {}) {
+  const categories = []
+  let page = 1
+  let lastPage = 1
+
+  do {
+    const { data } = await listCategories({ ...params, page, per_page: 100 }, config)
+    categories.push(...(data.data ?? []))
+    lastPage = data.meta?.last_page ?? 1
+    page += 1
+  } while (page <= lastPage)
+
+  return categories
 }
 
 export function createCategory(payload) {
@@ -16,17 +31,17 @@ export function deleteCategory(id) {
   return client.delete(`/categories/${id}`)
 }
 
-export function listClassifications(params = {}) {
-  return client.get('/classification-codes', { params })
+export function listClassifications(params = {}, config = {}) {
+  return client.get('/classification-codes', { ...config, params })
 }
 
-export async function listAllClassifications(params = {}) {
+export async function listAllClassifications(params = {}, config = {}) {
   const classifications = []
   let page = 1
   let lastPage = 1
 
   do {
-    const { data } = await listClassifications({ ...params, page, per_page: 100 })
+    const { data } = await listClassifications({ ...params, page, per_page: 100 }, config)
     classifications.push(...(data.data ?? []))
     lastPage = data.meta?.last_page ?? 1
     page += 1

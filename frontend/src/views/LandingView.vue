@@ -780,7 +780,7 @@ watch(
   --py: 0;
   min-height: 100svh;
   overflow-x: hidden;
-  background: #fff;
+  background: #fff url('/blue-cat-pattern.png') 0 0 / 1100px 900px repeat;
   color: var(--text-primary);
 }
 

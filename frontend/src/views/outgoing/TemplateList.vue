@@ -6,7 +6,6 @@ import AppButton from '@/components/AppButton.vue'
 import AppPagination from '@/components/AppPagination.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import AppSkeleton from '@/components/AppSkeleton.vue'
-import AppTextarea from '@/components/AppTextarea.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import DataTable from '@/components/DataTable.vue'
@@ -34,6 +33,36 @@ const status = ref('')
 
 const editor = ref({ open: false, id: null, form: blankForm(), errors: {}, saving: false })
 const confirmDelete = ref({ open: false, target: null, loading: false })
+const standardCategories = [
+  'Administrasi Kegiatan',
+  'Berita Acara',
+  'Disposisi Surat Masuk',
+  'Keterangan',
+  'Keterangan Siswa',
+  'Kepegawaian',
+  'Kepegawaian dan Perjalanan Dinas',
+  'Kajian dan Telaahan',
+  'Komunikasi Kedinasan',
+  'Kuasa',
+  'Laporan Kedinasan',
+  'Naskah Dinas Internal',
+  'Naskah Dinas Umum',
+  'Pengiriman dan Penerimaan',
+  'Penghargaan dan Pelatihan',
+  'Pengumuman',
+  'Pemanggilan',
+  'Perintah',
+  'Perizinan',
+  'Rapat dan Sidang',
+  'Rekomendasi Kedinasan',
+  'Undangan Kedinasan',
+]
+const categoryOptions = computed(() => [...new Set([
+  ...standardCategories,
+  ...rows.value.map((row) => row.category).filter(Boolean),
+  editor.value.form.category,
+].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'))
+  .map((category) => ({ value: category, label: category })))
 
 const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '')
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada template yang sesuai' : 'Belum ada template'))
@@ -46,13 +75,17 @@ const emptyDescription = computed(() => (
 const columns = [
   { key: 'name', label: 'Nama Template' },
   { key: 'category', label: 'Kategori' },
-  { key: 'type', label: 'Jenis' },
   { key: 'status', label: 'Status', align: 'center' },
   { key: 'updated_at', label: 'Diperbarui' },
 ]
 
 function blankForm() {
-  return { name: '', category: '', type: 'resmi', body: '', status: 'active' }
+  return {
+    name: '',
+    category: '',
+    docx_file: null,
+    current_docx_name: '',
+  }
 }
 
 async function fetchTemplates(page = 1) {
@@ -85,9 +118,10 @@ function openEdit(row) {
     form: {
       name: row.name,
       category: row.category ?? '',
-      type: row.type,
-      body: row.body,
-      status: row.status,
+      docx_file: null,
+      current_docx_name: row.metadata?.word_template_original_name
+        ?? row.metadata?.word_template_path?.split(/[\\/]/).pop()
+        ?? '',
     },
     errors: {},
     saving: false,
@@ -99,11 +133,16 @@ async function handleSave() {
   editor.value.saving = true
   editor.value.errors = {}
   try {
+    const payload = new FormData()
+    for (const key of ['name', 'category']) {
+      if (editor.value.form[key] !== '') payload.append(key, editor.value.form[key])
+    }
+    if (editor.value.form.docx_file) payload.append('docx_file', editor.value.form.docx_file)
     if (editor.value.id) {
-      await updateTemplate(editor.value.id, editor.value.form)
+      await updateTemplate(editor.value.id, payload)
       toast.success('Template diperbarui. Surat lama tidak berubah.')
     } else {
-      await createTemplate(editor.value.form)
+      await createTemplate(payload)
       toast.success('Template dibuat.')
     }
     editor.value.open = false
@@ -192,7 +231,6 @@ onMounted(() => fetchTemplates(1))
           <span class="sev-idx-subject"><strong>{{ row.name }}</strong></span>
         </template>
         <template #cell-category="{ row }">{{ row.category || '—' }}</template>
-        <template #cell-type="{ row }">{{ row.type }}</template>
         <template #cell-status="{ row }">
           <StatusBadge :tone="TEMPLATE_STATUS[row.status]?.tone ?? 'neutral'">
             {{ TEMPLATE_STATUS[row.status]?.label ?? row.status }}
@@ -236,47 +274,29 @@ onMounted(() => fetchTemplates(1))
       </div>
     </template>
 
-    <!-- Editor with live preview -->
-    <BaseModal :open="editor.open" :title="editor.id ? 'Ubah Template' : 'Buat Template'" size="lg" @close="editor.open = false">
-      <div class="sev-editor">
-        <div class="sev-editor__form">
-          <p class="sev-caption">Perubahan template tidak memengaruhi surat yang sudah terbit.</p>
-          <TextInput v-model="editor.form.name" label="Nama template" required :error="fieldError('name')" />
-          <div class="sev-editor__grid">
-            <TextInput v-model="editor.form.category" label="Kategori" placeholder="Nama kategori templat" :error="fieldError('category')" />
-            <AppSelect
-              v-model="editor.form.type"
-              label="Jenis"
-              :options="[
-                { value: 'resmi', label: 'Resmi' },
-                { value: 'dinas', label: 'Dinas' },
-                { value: 'internal', label: 'Internal' },
-              ]"
-              :error="fieldError('type')"
-            />
-          </div>
-          <AppTextarea
-            v-model="editor.form.body"
-            label="Isi template"
-            placeholder="Gunakan {{nama}} untuk isian variabel…"
-            :rows="8"
-            required
-            :error="fieldError('body')"
+    <BaseModal :open="editor.open" :title="editor.id ? 'Ubah Template' : 'Buat Template'" size="md" @close="editor.open = false">
+      <div class="sev-editor__form">
+        <p class="sev-caption">Template disimpan sebagai file DOCX asli. Surat yang sudah dibuat tetap menggunakan versi template saat dibuat.</p>
+        <TextInput v-model="editor.form.name" label="Nama Template" required :error="fieldError('name')" />
+        <AppSelect
+          v-model="editor.form.category"
+          label="Kategori / Jenis Surat"
+          placeholder="Pilih kategori"
+          :options="categoryOptions"
+          :error="fieldError('category')"
+        />
+        <label class="sev-template-upload">
+          <span>Upload File Template (.docx)</span>
+          <input
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            :required="!editor.id && !editor.form.docx_file"
+            @change="editor.form.docx_file = $event.target.files?.[0] ?? null"
           />
-          <AppSelect
-            v-model="editor.form.status"
-            label="Status"
-            :options="[
-              { value: 'active', label: 'Aktif' },
-              { value: 'inactive', label: 'Nonaktif' },
-            ]"
-            :error="fieldError('status')"
-          />
-        </div>
-        <div class="sev-editor__preview" aria-label="Pratinjau template">
-          <p class="sev-caption">Pratinjau</p>
-          <pre class="sev-preview-paper">{{ editor.form.body || 'Tulis isi pola surat untuk melihat pratinjau.' }}</pre>
-        </div>
+          <small v-if="editor.form.current_docx_name">File saat ini: {{ editor.form.current_docx_name }}</small>
+          <small v-if="fieldError('docx_file')" class="sev-template-upload__error">{{ fieldError('docx_file') }}</small>
+          <small>Penanda opsional di dalam Word: <code>${letter_number}</code>, <code>${recipient_name}</code>, <code>${date}</code>, <code>${subject}</code>.</small>
+        </label>
       </div>
       <template #footer>
         <AppButton variant="secondary" @click="editor.open = false">Batal</AppButton>
@@ -304,28 +324,17 @@ onMounted(() => fetchTemplates(1))
 .sev-idx-subject strong { font-size: var(--text-sm); font-weight: var(--font-bold); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .sev-row-actions { display: inline-flex; gap: 0.125rem; }
 .sev-pagination-wrap { margin-top: var(--space-sm); }
-.sev-editor { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
 .sev-editor__form { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
-.sev-editor__grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); }
-.sev-editor__preview { min-width: 0; }
-.sev-preview-paper {
-  margin: var(--space-sm) 0 0;
-  background: #fff;
-  border: 1px solid var(--doc-frame);
-  border-top: 3px solid var(--ink);
-  border-radius: var(--radius-doc);
-  padding: var(--space-md);
-  font-family: var(--font-sans);
+.sev-template-upload {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 15rem;
-  overflow-y: auto;
-  box-shadow: var(--shadow-doc);
 }
-@media (max-width: 768px) {
-  .sev-editor { grid-template-columns: 1fr; }
-  .sev-editor__grid { grid-template-columns: 1fr; }
-}
+.sev-template-upload input { min-width: 0; max-width: 100%; }
+.sev-template-upload small { color: var(--text-muted); overflow-wrap: anywhere; }
+.sev-template-upload .sev-template-upload__error { color: var(--danger); }
 </style>

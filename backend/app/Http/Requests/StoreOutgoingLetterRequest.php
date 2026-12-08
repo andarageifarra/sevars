@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\LetterTemplate;
 use App\Models\OutgoingLetter;
+use App\Services\OutgoingLetterMasterTemplateService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -27,12 +28,15 @@ class StoreOutgoingLetterRequest extends FormRequest
             'registration_number' => ['sometimes', 'string', 'max:64'],
             'subject' => ['required', 'string', 'max:255'],
             'classification_code_id' => ['required', 'integer', 'exists:classification_codes,id'],
+            'category_id' => ['sometimes', 'nullable', 'integer', 'exists:categories,id'],
             'security_classification' => ['sometimes', 'string', Rule::in(['B', 'T', 'R', 'SR'])],
             'template_id' => [
                 'nullable',
                 'integer',
                 Rule::exists('letter_templates', 'id')->where('status', LetterTemplate::STATUS_ACTIVE),
             ],
+            'template_variant' => ['sometimes', 'nullable', 'string', Rule::in(['individu', 'tabel'])],
+            'letter_date' => ['sometimes', 'date'],
             'placeholder_values' => ['sometimes', 'nullable', 'array'],
             'placeholder_values.*' => ['nullable', 'string', 'max:2000'],
             'content' => ['required_without:template_id', 'nullable', 'string', 'max:100000'],
@@ -53,7 +57,7 @@ class StoreOutgoingLetterRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if (! $this->filled('template_id') || ! is_array($this->input('placeholder_values'))) {
+            if (! $this->filled('template_id')) {
                 return;
             }
 
@@ -62,10 +66,24 @@ class StoreOutgoingLetterRequest extends FormRequest
                 return;
             }
 
-            $allowed = $template->placeholders ?? LetterTemplate::extractPlaceholders($template->body);
-            foreach (array_keys($this->input('placeholder_values')) as $key) {
-                if (! in_array($key, $allowed, true)) {
-                    $validator->errors()->add('placeholder_values', "Placeholder '{$key}' tidak dikenal template ini.");
+            $metadata = $template->metadata ?? [];
+            $masterTemplates = app(OutgoingLetterMasterTemplateService::class);
+            $variants = $masterTemplates->documentVariantsForTemplate(
+                $metadata['official_template_key'] ?? null,
+                $metadata['word_template_path'] ?? null,
+                $metadata['word_template_variant_paths'] ?? []
+            );
+            $variantIds = array_column($variants, 'id');
+            if ($this->filled('template_variant') && ! in_array($this->input('template_variant'), $variantIds, true)) {
+                $validator->errors()->add('template_variant', 'Variasi template yang dipilih tidak tersedia.');
+            }
+
+            if (is_array($this->input('placeholder_values'))) {
+                $allowed = $template->placeholders ?? LetterTemplate::extractPlaceholders($template->body ?? '');
+                foreach (array_keys($this->input('placeholder_values')) as $key) {
+                    if ($key !== 'letter_date' && ! in_array($key, $allowed, true)) {
+                        $validator->errors()->add('placeholder_values', "Placeholder '{$key}' tidak dikenal template ini.");
+                    }
                 }
             }
         });

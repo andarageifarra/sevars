@@ -12,6 +12,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
   errors: { type: Object, default: () => ({}) },
+  showClassification: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['close', 'submit'])
@@ -51,11 +52,12 @@ watch(
 )
 
 function handleSubmit() {
-  emit('submit', {
-    classification_code_id: classificationId.value || null,
+  const payload = {
     retention_id: retentionId.value || null,
     notes: notes.value || null,
-  })
+  }
+  if (props.showClassification) payload.classification_code_id = classificationId.value || null
+  emit('submit', payload)
 }
 
 function fieldError(errors, key) {
@@ -76,8 +78,9 @@ function fieldError(errors, key) {
         <AppButton variant="ghost" size="sm" @click="ensureOptions">Coba muat ulang pilihan</AppButton>
       </div>
       <ClassificationPicker
+        v-if="showClassification"
         v-model="classificationId"
-        label="Kategori dan klasifikasi arsip"
+        label="Klasifikasi arsip"
         hint="Pilih bertingkat dari pokok masalah hingga klasifikasi yang sesuai."
         :classifications="classifications"
         :error="fieldError(errors, 'classification_code_id')"

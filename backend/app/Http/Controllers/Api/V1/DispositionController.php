@@ -122,18 +122,19 @@ class DispositionController extends Controller
             return $items;
         });
 
-        $dispositions->each(function (Disposition $disposition) use ($incoming_letter, $request): void {
+        $dispositions->each(function (Disposition $disposition): void {
             $disposition->load(['fromUser', 'toUser']);
             ActivityLogger::log('dispositions.create', $disposition, "Disposisi ke {$disposition->toUser->name} dibuat.");
-            NotificationService::sendToRole(
-                Role::KEPALA_TU,
-                'disposition.assigned',
-                'Disposisi menunggu diteruskan',
-                "Disposisi surat {$incoming_letter->registration_number} perlu diteruskan ke {$disposition->target_unit}.",
-                $disposition,
-                $request->user()->id,
-            );
         });
+        $firstDisposition = $dispositions->first();
+        NotificationService::sendToRole(
+            Role::KEPALA_TU,
+            'disposition.assigned',
+            'Disposisi menunggu diteruskan',
+            "Disposisi surat {$incoming_letter->registration_number} perlu diteruskan ke unit terkait.",
+            $firstDisposition,
+            $request->user()->id,
+        );
 
         return response()->json([
             'message' => $dispositions->count() > 1 ? 'Disposisi dibuat untuk unit yang dipilih.' : 'Disposisi dibuat.',
@@ -145,15 +146,28 @@ class DispositionController extends Controller
     public function update(UpdateDispositionRequest $request, Disposition $disposition): JsonResponse
     {
         $instructions = $request->input('instructions', [$request->string('instruction')->toString()]);
-        $disposition->update([
+        $disposition->fill([
             'instruction' => $instructions[0],
             'instructions' => $instructions,
             'instruction_note' => $request->input('instruction_note'),
             'due_at' => $request->date('due_at'),
         ]);
+        $changed = $disposition->isDirty();
+        if ($changed) {
+            $disposition->save();
+        }
         $disposition->load(['fromUser', 'toUser']);
 
-        ActivityLogger::log('dispositions.update', $disposition, 'Instruksi disposisi diperbarui.');
+        if ($changed) {
+            ActivityLogger::log('dispositions.update', $disposition, 'Instruksi disposisi diperbarui.');
+            NotificationService::sendToUser(
+                $disposition->toUser,
+                'disposition.updated',
+                'Instruksi disposisi diperbarui',
+                'Instruksi atau batas waktu disposisi diperbarui.',
+                $disposition,
+            );
+        }
 
         return response()->json([
             'message' => 'Disposisi diperbarui.',
@@ -194,43 +208,60 @@ class DispositionController extends Controller
     {
         $target = $request->targetStatus();
 
-        if (! Disposition::canTransition($disposition->status, $target)) {
+        $updated = DB::transaction(function () use ($request, $disposition, $target): bool {
+            $lockedDisposition = Disposition::query()
+                ->lockForUpdate()
+                ->findOrFail($disposition->id);
+
+            if (! Disposition::canTransition($lockedDisposition->status, $target)) {
+                return false;
+            }
+
+            $letter = IncomingLetter::query()
+                ->lockForUpdate()
+                ->findOrFail($lockedDisposition->incoming_letter_id);
+            $lockedDisposition->forceFill([
+                'status' => $target,
+                'note' => $request->input('note'),
+                'responded_at' => $target === Disposition::STATUS_COMPLETED
+                    ? now()
+                    : $lockedDisposition->responded_at,
+            ])->save();
+
+            if ($target === Disposition::STATUS_IN_PROGRESS
+                && $letter->status === IncomingLetter::STATUS_DISPOSED) {
+                $letter->forceFill(['status' => IncomingLetter::STATUS_IN_PROGRESS])->save();
+            }
+            if ($target === Disposition::STATUS_COMPLETED
+                && ! $letter->dispositions()
+                    ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
+                    ->exists()) {
+                $letter->forceFill(['status' => IncomingLetter::STATUS_COMPLETED])->save();
+            }
+
+            $lockedDisposition->load(['fromUser', 'toUser']);
+            ActivityLogger::log('dispositions.respond', $lockedDisposition, "Disposisi diproses ke status {$target}.");
+            if ($target === Disposition::STATUS_COMPLETED) {
+                NotificationService::sendToUser(
+                    $lockedDisposition->fromUser,
+                    'disposition.completed',
+                    'Disposisi selesai',
+                    "Disposisi untuk surat {$letter->registration_number} telah selesai diproses.",
+                    $lockedDisposition,
+                );
+            }
+
+            return true;
+        });
+
+        if (! $updated) {
             return response()->json([
                 'message' => 'Urutan penyelesaian disposisi tidak sesuai.',
                 'errors' => ['status' => ['Disposisi diproses dari Menunggu ke Sedang diproses, lalu Selesai. Disposisi yang selesai tidak dapat dibuka kembali.']],
             ], 422);
         }
 
-        $disposition->forceFill([
-            'status' => $target,
-            'note' => $request->input('note'),
-            'responded_at' => $target === Disposition::STATUS_COMPLETED ? now() : $disposition->responded_at,
-        ])->save();
-
-        $letter = $disposition->incomingLetter;
-        if ($target === Disposition::STATUS_IN_PROGRESS
-            && $letter->status === IncomingLetter::STATUS_DISPOSED) {
-            $letter->forceFill(['status' => IncomingLetter::STATUS_IN_PROGRESS])->save();
-        }
-        if ($target === Disposition::STATUS_COMPLETED
-            && ! $letter->dispositions()
-                ->whereIn('status', [Disposition::STATUS_PENDING, Disposition::STATUS_IN_PROGRESS])
-                ->exists()) {
-            $letter->forceFill(['status' => IncomingLetter::STATUS_COMPLETED])->save();
-        }
-
-        $disposition->load(['fromUser', 'toUser']);
-
-        ActivityLogger::log('dispositions.respond', $disposition, "Disposisi diproses ke status {$target}.");
-        if ($target === Disposition::STATUS_COMPLETED) {
-            NotificationService::sendToUser(
-                $disposition->fromUser,
-                'disposition.completed',
-                'Disposisi selesai',
-                "Disposisi untuk surat {$letter->registration_number} telah selesai diproses.",
-                $disposition,
-            );
-        }
+        $disposition->refresh()->load(['fromUser', 'toUser']);
 
         return response()->json([
             'message' => 'Disposisi diproses.',

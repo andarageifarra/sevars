@@ -3,13 +3,17 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/api/client'
 import {
+  createCategory,
   createClassification,
   createRetention,
+  deleteCategory,
   deleteClassification,
   deleteRetention,
   listArchives,
+  listAllCategories,
   listAllClassifications,
   listRetentions,
+  updateCategory,
   updateClassification,
   updateRetention,
 } from '@/api/archive'
@@ -52,6 +56,7 @@ const archType = ref('')
 const archCategory = ref(String(route.query.category_id ?? ''))
 const archClassification = ref(String(route.query.classification_code_id ?? ''))
 let yearFilterTimer
+const categories = ref([])
 
 const archColumns = [
   { key: 'registration_number', label: 'Nomor' },
@@ -91,6 +96,25 @@ async function fetchArchives(page = 1) {
     archLoading.value = false
   }
 }
+
+const categoryOptions = computed(() => {
+  const options = []
+  const visited = new Set()
+  const appendChildren = (parentId, depth) => {
+    for (const category of categories.value.filter((item) => (item.parent_id ?? null) === parentId)) {
+      if (visited.has(category.id)) continue
+      visited.add(category.id)
+      options.push({
+        value: String(category.id),
+        label: `${'  '.repeat(depth)}${depth ? '↳ ' : ''}${category.code ? `${category.code}: ` : ''}${category.name}`,
+      })
+      appendChildren(category.id, depth + 1)
+    }
+  }
+  appendChildren(null, 0)
+
+  return options
+})
 
 watch([archPhase, archType, archCategory, archClassification], () => fetchArchives(1))
 watch(() => route.query.category_id, (value) => { archCategory.value = String(value ?? '') })
@@ -141,9 +165,18 @@ const classificationTreeRows = computed(() => {
   })
 })
 
+async function fetchCategories(params = {}) {
+  categories.value = await listAllCategories(params)
+}
+
 async function fetchMasterOptions() {
   try {
-    classifications.value = await listAllClassifications()
+    const [categoryItems, classificationItems] = await Promise.all([
+      listAllCategories(),
+      listAllClassifications(),
+    ])
+    categories.value = categoryItems
+    classifications.value = classificationItems
   } catch (error) {
     toast.error(`Gagal memuat kategori dan klasifikasi: ${toApiError(error).message}`)
   }
@@ -152,6 +185,77 @@ async function fetchMasterOptions() {
 function fieldError(errors, key) {
   const messages = errors?.[key]
   return Array.isArray(messages) ? messages[0] : messages ?? ''
+}
+
+/* ---------------- Kategori ---------------- */
+const categoryRows = ref([])
+const categoryLoading = ref(false)
+const categoryError = ref('')
+const categorySearch = ref('')
+const categoryEditor = ref({
+  open: false,
+  id: null,
+  form: { parent_id: '', name: '', code: '', description: '' },
+  errors: {},
+  saving: false,
+})
+const categoryDelete = ref({ open: false, target: null, loading: false })
+
+async function fetchCategoryRows() {
+  categoryLoading.value = true
+  categoryError.value = ''
+  try {
+    const params = {}
+    if (categorySearch.value.trim()) params.search = categorySearch.value.trim()
+    categoryRows.value = await listAllCategories(params)
+  } catch (error) {
+    categoryError.value = toApiError(error).message
+  } finally {
+    categoryLoading.value = false
+  }
+}
+
+async function saveCategory() {
+  categoryEditor.value.saving = true
+  categoryEditor.value.errors = {}
+  const payload = {
+    ...categoryEditor.value.form,
+    parent_id: categoryEditor.value.form.parent_id || null,
+    code: categoryEditor.value.form.code || null,
+    description: categoryEditor.value.form.description || null,
+  }
+  try {
+    if (categoryEditor.value.id) {
+      await updateCategory(categoryEditor.value.id, payload)
+      toast.success('Kategori diperbarui.')
+    } else {
+      await createCategory(payload)
+      toast.success('Kategori dibuat.')
+    }
+    categoryEditor.value.open = false
+    await Promise.all([fetchCategoryRows(), fetchCategories()])
+  } catch (error) {
+    const apiError = toApiError(error)
+    categoryEditor.value.errors = apiError.errors || {}
+    if (apiError.status !== 422) toast.error(apiError.message)
+  } finally {
+    categoryEditor.value.saving = false
+  }
+}
+
+async function handleDeleteCategory() {
+  const target = categoryDelete.value.target
+  if (!target) return
+  categoryDelete.value.loading = true
+  try {
+    await deleteCategory(target.id)
+    toast.success('Kategori dihapus. Arsip terkait tetap tersimpan.')
+    categoryDelete.value = { open: false, target: null, loading: false }
+    await Promise.all([fetchCategoryRows(), fetchCategories()])
+  } catch (error) {
+    categoryDelete.value.loading = false
+    toast.error(toApiError(error).message)
+  }
 }
 
 /* ---------------- Klasifikasi ---------------- */
@@ -293,6 +397,7 @@ async function handleDeleteRetention() {
 }
 
 watch(tab, (value) => {
+  if (value === 'kategori') fetchCategoryRows()
   if (value === 'klasifikasi') fetchClassifications()
   if (value === 'retensi') fetchRetentions()
 })
@@ -319,6 +424,7 @@ onMounted(() => {
         { value: 'surat', label: 'Surat' },
         ...(canManageMasters
           ? [
+            { value: 'kategori', label: 'Kategori' },
             { value: 'klasifikasi', label: 'Kategori dan klasifikasi' },
             { value: 'retensi', label: 'Retensi' },
           ]
@@ -330,7 +436,7 @@ onMounted(() => {
     <div v-if="tab === 'surat'" class="sev-tabpanel">
       <div class="sev-toolbar sev-toolbar--archive">
         <SearchInput v-model="archSearch" placeholder="Cari nomor, perihal, pengirim…" @search="fetchArchives(1)" @clear="fetchArchives(1)" />
-        <TextInput v-model="archYear" label="Tahun penomoran" type="number" min="1900" placeholder="Semua tahun" />
+        <TextInput v-model="archYear" label="Tahun penomoran" hide-label type="number" min="1900" placeholder="Semua tahun" />
         <AppSelect
           v-model="archPhase"
           label="Filter fase"
@@ -351,6 +457,13 @@ onMounted(() => {
             { value: 'incoming', label: 'Surat Masuk' },
             { value: 'outgoing', label: 'Surat Keluar' },
           ]"
+        />
+        <AppSelect
+          v-model="archCategory"
+          label="Filter kategori"
+          hide-label
+          placeholder="Semua kategori"
+          :options="categoryOptions"
         />
         <AppSelect
           v-model="archClassification"
@@ -432,6 +545,105 @@ onMounted(() => {
           />
         </div>
       </template>
+    </div>
+
+    <!-- ============ KATEGORI ============ -->
+    <div v-if="tab === 'kategori'" class="sev-tabpanel">
+      <div class="sev-toolbar sev-toolbar--split">
+        <SearchInput v-model="categorySearch" placeholder="Cari nama atau kode kategori…" @search="fetchCategoryRows" />
+        <AppButton
+          variant="primary"
+          @click="categoryEditor = { open: true, id: null, form: { parent_id: '', name: '', code: '', description: '' }, errors: {}, saving: false }"
+        >
+          Tambah kategori
+        </AppButton>
+      </div>
+
+      <div v-if="categoryLoading" class="sev-loading" aria-label="Memuat kategori">
+        <AppSkeleton height="1rem" />
+      </div>
+      <div v-else-if="categoryError">
+        <EmptyState title="Gagal memuat data" :description="categoryError">
+          <template #action><AppButton variant="primary" @click="fetchCategoryRows">Coba lagi</AppButton></template>
+        </EmptyState>
+      </div>
+      <DataTable
+        v-else
+        :columns="[
+          { key: 'name', label: 'Nama kategori' },
+          { key: 'code', label: 'Kode' },
+          { key: 'parent', label: 'Induk' },
+          { key: 'archives_count', label: 'Arsip', align: 'center' },
+        ]"
+        :rows="categoryRows"
+        empty-title="Belum ada kategori"
+        empty-description="Kategori membantu mengelompokkan arsip surat."
+      >
+        <template #cell-parent="{ row }">{{ row.parent?.name ?? 'Kategori utama' }}</template>
+        <template #actions="{ row }">
+          <div class="sev-row-actions">
+            <AppButton
+              variant="ghost"
+              size="sm"
+              @click="categoryEditor = { open: true, id: row.id, form: { parent_id: row.parent_id ? String(row.parent_id) : '', name: row.name, code: row.code ?? '', description: row.description ?? '' }, errors: {}, saving: false }"
+            >Ubah</AppButton>
+            <AppButton variant="ghost" size="sm" @click="categoryDelete = { open: true, target: row, loading: false }">Hapus</AppButton>
+          </div>
+        </template>
+        <template #card="{ rows: cardRows }">
+          <MobileDataCard
+            v-for="row in cardRows"
+            :key="row.id"
+            :title="row.name"
+            :fields="[
+              { key: 'code', label: 'Kode', value: row.code ?? '—' },
+              { key: 'parent', label: 'Induk', value: row.parent?.name ?? 'Kategori utama' },
+              { key: 'count', label: 'Arsip', value: String(row.archives_count ?? 0) },
+            ]"
+          >
+            <template #actions>
+              <AppButton
+                variant="secondary"
+                size="sm"
+                @click="categoryEditor = { open: true, id: row.id, form: { parent_id: row.parent_id ? String(row.parent_id) : '', name: row.name, code: row.code ?? '', description: row.description ?? '' }, errors: {}, saving: false }"
+              >Ubah</AppButton>
+              <AppButton variant="secondary" size="sm" @click="categoryDelete = { open: true, target: row, loading: false }">Hapus</AppButton>
+            </template>
+          </MobileDataCard>
+        </template>
+      </DataTable>
+
+      <BaseModal :open="categoryEditor.open" :title="categoryEditor.id ? 'Ubah kategori' : 'Tambah kategori'" @close="categoryEditor.open = false">
+        <form class="sev-modal-form" @submit.prevent="saveCategory">
+          <TextInput v-model="categoryEditor.form.name" label="Nama kategori" required :error="fieldError(categoryEditor.errors, 'name')" />
+          <TextInput v-model="categoryEditor.form.code" label="Kode (opsional)" :error="fieldError(categoryEditor.errors, 'code')" />
+          <AppSelect
+            v-model="categoryEditor.form.parent_id"
+            label="Kategori induk"
+            :options="[
+              { value: '', label: 'Kategori utama' },
+              ...categoryOptions.filter((item) => Number(item.value) !== categoryEditor.id),
+            ]"
+            :error="fieldError(categoryEditor.errors, 'parent_id')"
+          />
+          <AppTextarea v-model="categoryEditor.form.description" label="Keterangan (opsional)" :rows="3" :error="fieldError(categoryEditor.errors, 'description')" />
+        </form>
+        <template #footer>
+          <AppButton variant="secondary" @click="categoryEditor.open = false">Batal</AppButton>
+          <AppButton variant="primary" :loading="categoryEditor.saving" @click="saveCategory">Simpan</AppButton>
+        </template>
+      </BaseModal>
+
+      <ConfirmDialog
+        :open="categoryDelete.open"
+        :title="`Hapus kategori “${categoryDelete.target?.name}”?`"
+        message="Arsip terkait tetap tersimpan tanpa kategori ini."
+        confirm-label="Ya, hapus"
+        danger
+        :loading="categoryDelete.loading"
+        @close="categoryDelete.open = false"
+        @confirm="handleDeleteCategory"
+      />
     </div>
 
     <!-- ============ KATEGORI & KLASIFIKASI ============ -->
@@ -637,7 +849,7 @@ onMounted(() => {
 
 <style scoped>
 .sev-tabpanel { margin-top: var(--space-md); }
-.sev-toolbar--archive { grid-template-columns: minmax(0, 1fr) repeat(4, minmax(0, 9rem)); }
+.sev-toolbar--archive { grid-template-columns: minmax(0, 1fr) repeat(5, minmax(0, 9rem)); }
 .sev-toolbar--split { grid-template-columns: 1fr auto; align-items: center; }
 .sev-loading { padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-sm); }
 .sev-idx-subject { display: flex; flex-direction: column; min-width: 0; }

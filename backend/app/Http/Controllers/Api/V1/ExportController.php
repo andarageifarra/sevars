@@ -94,7 +94,7 @@ class ExportController extends Controller
 
         $query->chunk(500, function ($letters) use ($sheet, &$row) {
             foreach ($letters as $letter) {
-                $sheet->fromArray([
+                $sheet->fromArray($this->safeSpreadsheetValues([
                     $row - 1,
                     $letter->sender,
                     $letter->letter_number,
@@ -108,7 +108,7 @@ class ExportController extends Controller
                     $letter->archive?->category?->name,
                     $letter->archive?->classificationCode?->code,
                     $letter->archive ? (self::PHASE_LABELS[$letter->archive->phase()] ?? '-') : '-',
-                ], null, "A{$row}");
+                ]), null, "A{$row}");
                 $row++;
             }
         });
@@ -149,7 +149,7 @@ class ExportController extends Controller
 
         $query->chunk(500, function ($letters) use ($sheet, &$row) {
             foreach ($letters as $letter) {
-                $sheet->fromArray([
+                $sheet->fromArray($this->safeSpreadsheetValues([
                     $row - 1,
                     $letter->registration_number,
                     $letter->letter_number,
@@ -161,7 +161,7 @@ class ExportController extends Controller
                     $letter->created_at?->format('d-m-Y'),
                     $letter->approved_at?->format('d-m-Y'),
                     $letter->archive ? (self::PHASE_LABELS[$letter->archive->phase()] ?? '-') : '-',
-                ], null, "A{$row}");
+                ]), null, "A{$row}");
                 $row++;
             }
         });
@@ -204,5 +204,23 @@ class ExportController extends Controller
             $filename,
             ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
         );
+    }
+
+    /**
+     * Prefix formula-like strings so spreadsheet applications treat them as text.
+     *
+     * @param  list<mixed>  $values
+     * @return list<mixed>
+     */
+    private function safeSpreadsheetValues(array $values): array
+    {
+        foreach ($values as $index => $value) {
+            if (is_string($value)
+                && preg_match('/^[\s\p{Z}\x{FEFF}]*[=+\-@]/u', $value) === 1) {
+                $values[$index] = "'".$value;
+            }
+        }
+
+        return $values;
     }
 }

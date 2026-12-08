@@ -40,6 +40,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use SimpleSoftwareIO\QrCode\Facades\QrCode;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -54,13 +55,16 @@ class OutgoingLetterController extends Controller
 
         $request->validate([
             'classification_code_id' => ['required', 'integer', 'exists:classification_codes,id'],
+            'category_id' => ['sometimes', 'required', 'integer', 'exists:categories,id'],
             'security_classification' => ['sometimes', 'string', 'in:B,T,R,SR'],
         ]);
         $classification = ClassificationCode::findOrFail($request->integer('classification_code_id'));
         $year = (int) now()->format('Y');
 
         return response()->json(['data' => [
-            'registration_number' => $numbering->previewAgenda('outgoing', $year),
+            'registration_number' => $request->filled('category_id')
+                ? $numbering->previewClassifiedOutgoingAgenda($classification->id, $classification->code)
+                : $numbering->previewAgenda('outgoing', $year),
             'letter_number' => $numbering->previewOfficialNumber(
                 $classification->code,
                 $request->input('security_classification', 'B'),
@@ -109,10 +113,16 @@ class OutgoingLetterController extends Controller
         return OutgoingLetterResource::collection($query->paginate(15))->response();
     }
 
-    public function store(StoreOutgoingLetterRequest $request, LetterNumberingService $numbering): JsonResponse
-    {
-        $letter = DB::transaction(function () use ($request, $numbering): OutgoingLetter {
-            $agenda = $numbering->nextAgenda('outgoing', (int) now()->format('Y'));
+    public function store(
+        StoreOutgoingLetterRequest $request,
+        LetterNumberingService $numbering,
+        OutgoingLetterMasterTemplateService $masterTemplates
+    ): JsonResponse {
+        $letter = DB::transaction(function () use ($request, $numbering, $masterTemplates): OutgoingLetter {
+            $classification = ClassificationCode::findOrFail($request->integer('classification_code_id'));
+            $agenda = $request->filled('category_id')
+                ? $numbering->nextClassifiedOutgoingAgenda($classification->id, $classification->code)
+                : $numbering->nextAgenda('outgoing', (int) now()->format('Y'));
             $record = new OutgoingLetter($request->safe()->only([
                 'subject',
                 'content',
@@ -120,6 +130,7 @@ class OutgoingLetterController extends Controller
                 'closing_text',
                 'priority',
                 'classification_code_id',
+                'category_id',
                 'security_classification',
             ]));
             $record->fill($request->safe()->only([
@@ -132,19 +143,23 @@ class OutgoingLetterController extends Controller
             ]));
             $snapshot = $this->buildSnapshot(
                 $request->input('template_id'),
-                $request->input('placeholder_values', []),
-                $request->input('content')
+                $this->snapshotValues($request),
+                $request->input('content'),
+                $request->input('template_variant'),
+                $masterTemplates
             );
 
             $record->forceFill([
                 'registration_number' => $agenda['number'],
                 'agenda_sequence' => $agenda['sequence'],
-                'agenda_year' => $agenda['year'],
+                'agenda_year' => $agenda['year'] ?? null,
                 'content' => $snapshot['content'],
                 'placeholder_values' => $snapshot['values'],
                 'template_id' => $snapshot['template_id'],
                 'template_name' => $snapshot['template_name'],
                 'template_key' => $snapshot['template_key'],
+                'template_variant' => $snapshot['template_variant'],
+                'template_source_path' => $snapshot['template_source_path'],
                 'status' => OutgoingLetter::STATUS_DRAFT,
                 'created_by' => $request->user()->id,
             ])->save();
@@ -157,7 +172,7 @@ class OutgoingLetterController extends Controller
         }
 
         $letter->refresh();
-        $letter->load(['creator', 'template', 'classificationCode']);
+        $letter->load(['creator', 'template', 'classificationCode', 'category']);
 
         ActivityLogger::log('outgoing-letters.create', $letter, "Draf {$letter->registration_number} dibuat.");
 
@@ -167,37 +182,38 @@ class OutgoingLetterController extends Controller
         ], 201);
     }
 
-    public function show(
-        OutgoingLetter $outgoing_letter,
-        OutgoingLetterMasterTemplateService $masterTemplates
-    ): JsonResponse {
+    public function show(OutgoingLetter $outgoing_letter): JsonResponse
+    {
         Gate::authorize('view', $outgoing_letter);
 
-        $outgoing_letter->load(['creator', 'template', 'classificationCode', 'archive', 'reviews.reviewer', 'approvals.approver', 'signatures.signer', 'qrVerification', 'signer']);
+        $outgoing_letter->load(['creator', 'template', 'classificationCode', 'category', 'archive', 'reviews.reviewer', 'approvals.approver', 'signatures.signer', 'qrVerification', 'signer']);
         $data = (new OutgoingLetterResource($outgoing_letter))->toArray(request());
-        $metadata = $outgoing_letter->template?->metadata ?? [];
-        $data['document_header_html'] = $masterTemplates->headerHtmlForTemplate(
-            $metadata['official_template_key'] ?? $outgoing_letter->template_key,
-            $metadata['word_template_path'] ?? null
-        );
-        $data['document_page_setup'] = $masterTemplates->pageSetupForTemplate(
-            $metadata['official_template_key'] ?? $outgoing_letter->template_key,
-            $metadata['word_template_path'] ?? null
-        );
 
         return response()->json([
             'data' => $data,
         ]);
     }
 
-    public function update(UpdateOutgoingLetterRequest $request, OutgoingLetter $outgoing_letter): JsonResponse
-    {
-        $updates = $request->safe()->except(['attachments', 'template_id']);
-        if ($request->has('template_id')) {
+    public function update(
+        UpdateOutgoingLetterRequest $request,
+        OutgoingLetter $outgoing_letter,
+        LetterNumberingService $numbering,
+        OutgoingLetterMasterTemplateService $masterTemplates
+    ): JsonResponse {
+        $updates = $request->safe()->except([
+            'attachments', 'template_id', 'template_variant', 'placeholder_values', 'letter_date',
+        ]);
+        if ($request->has('template_id') || $request->has('placeholder_values') || $request->has('letter_date')) {
+            $defaults = $request->has('template_id')
+                && (int) $request->input('template_id') !== (int) $outgoing_letter->template_id
+                ? []
+                : ($outgoing_letter->placeholder_values ?? []);
             $snapshot = $this->buildSnapshot(
-                $request->input('template_id'),
-                $request->input('placeholder_values', []),
-                $request->input('content', $outgoing_letter->content)
+                $request->input('template_id', $outgoing_letter->template_id),
+                $this->snapshotValues($request, $defaults),
+                $request->input('content', $outgoing_letter->content),
+                $request->input('template_variant'),
+                $masterTemplates
             );
             $updates['content'] = $snapshot['content'];
             $outgoing_letter->forceFill([
@@ -205,11 +221,37 @@ class OutgoingLetterController extends Controller
                 'template_id' => $snapshot['template_id'],
                 'template_name' => $snapshot['template_name'],
                 'template_key' => $snapshot['template_key'],
+                'template_variant' => $snapshot['template_variant'],
+                'template_source_path' => $snapshot['template_source_path'],
             ]);
         } elseif (isset($updates['content']) && $this->isDocumentHtml($updates['content'])) {
             $updates['content'] = $this->htmlSanitizer->sanitize($updates['content']);
         }
-        $outgoing_letter->update($updates);
+        DB::transaction(function () use ($updates, $outgoing_letter, $numbering): void {
+            $categoryId = array_key_exists('category_id', $updates)
+                ? $updates['category_id']
+                : $outgoing_letter->category_id;
+            $classificationCodeId = $updates['classification_code_id'] ?? $outgoing_letter->classification_code_id;
+            $classificationChanged = (int) $classificationCodeId !== (int) $outgoing_letter->classification_code_id;
+            $numberingModeChanged = ($categoryId === null) !== ($outgoing_letter->category_id === null);
+
+            if ($classificationChanged || $numberingModeChanged) {
+                if ($categoryId !== null) {
+                    $classification = ClassificationCode::findOrFail((int) $classificationCodeId);
+                    $agenda = $numbering->nextClassifiedOutgoingAgenda($classification->id, $classification->code);
+                    $updates['registration_number'] = $agenda['number'];
+                    $updates['agenda_sequence'] = $agenda['sequence'];
+                    $updates['agenda_year'] = null;
+                } else {
+                    $agenda = $numbering->nextAgenda('outgoing', (int) now()->format('Y'));
+                    $updates['registration_number'] = $agenda['number'];
+                    $updates['agenda_sequence'] = $agenda['sequence'];
+                    $updates['agenda_year'] = $agenda['year'];
+                }
+            }
+
+            $outgoing_letter->fill($updates)->save();
+        });
         if ($request->hasFile('attachments')) {
             $outgoing_letter->forceFill([
                 'attachments' => [
@@ -218,7 +260,7 @@ class OutgoingLetterController extends Controller
                 ],
             ])->save();
         }
-        $outgoing_letter->load(['creator', 'template', 'classificationCode']);
+        $outgoing_letter->load(['creator', 'template', 'classificationCode', 'category']);
 
         ActivityLogger::log('outgoing-letters.update', $outgoing_letter, "Draf {$outgoing_letter->registration_number} diperbarui.");
 
@@ -409,26 +451,31 @@ class OutgoingLetterController extends Controller
 
         if ($signatureType === 'wet') {
             DB::transaction(function () use ($outgoing_letter, $request): void {
-                if (! $outgoing_letter->approvals()->where('decision', OutgoingLetterApproval::DECISION_APPROVED)->exists()) {
+                $lockedLetter = OutgoingLetter::query()
+                    ->lockForUpdate()
+                    ->findOrFail($outgoing_letter->id);
+                $this->assertTteCanProceed($lockedLetter);
+
+                if (! $lockedLetter->approvals()->where('decision', OutgoingLetterApproval::DECISION_APPROVED)->exists()) {
                     $approval = new OutgoingLetterApproval;
                     $approval->forceFill([
-                        'outgoing_letter_id' => $outgoing_letter->id,
+                        'outgoing_letter_id' => $lockedLetter->id,
                         'approver_id' => $request->user()->id,
                         'decision' => OutgoingLetterApproval::DECISION_APPROVED,
                     ])->save();
                 }
 
                 $approvedAt = now();
-                $outgoing_letter->forceFill([
+                $lockedLetter->forceFill([
                     'status' => OutgoingLetter::STATUS_APPROVED,
                     'signature_type' => 'wet',
-                    'approved_by' => $outgoing_letter->approved_by ?? $request->user()->id,
-                    'approved_at' => $outgoing_letter->approved_at ?? $approvedAt,
+                    'approved_by' => $lockedLetter->approved_by ?? $request->user()->id,
+                    'approved_at' => $lockedLetter->approved_at ?? $approvedAt,
                     'signed_by' => $request->user()->id,
                 ])->save();
             });
 
-            $outgoing_letter->load(['creator', 'template', 'approvals.approver']);
+            $outgoing_letter->refresh()->load(['creator', 'template', 'approvals.approver']);
             ActivityLogger::log('outgoing-letters.approve-wet-signing', $outgoing_letter, "Surat {$outgoing_letter->registration_number} disetujui untuk tanda tangan basah.");
             NotificationService::sendToRole(
                 'staf_tu',
@@ -446,16 +493,20 @@ class OutgoingLetterController extends Controller
 
         try {
             DB::transaction(function () use ($outgoing_letter, $request): void {
-                $outgoing_letter->loadMissing(['classificationCode', 'reviews', 'template']);
-                if ($outgoing_letter->classification_code_id === null) {
+                $lockedLetter = OutgoingLetter::query()
+                    ->lockForUpdate()
+                    ->findOrFail($outgoing_letter->id);
+                $this->assertTteCanProceed($lockedLetter);
+                $lockedLetter->loadMissing(['classificationCode', 'reviews', 'template']);
+                if ($lockedLetter->classification_code_id === null) {
                     abort(422, 'Pilih klasifikasi arsip sebelum menyelesaikan TTE.');
                 }
 
                 $signedAt = now();
-                if (! $outgoing_letter->approvals()->where('decision', OutgoingLetterApproval::DECISION_APPROVED)->exists()) {
+                if (! $lockedLetter->approvals()->where('decision', OutgoingLetterApproval::DECISION_APPROVED)->exists()) {
                     $approval = new OutgoingLetterApproval;
                     $approval->forceFill([
-                        'outgoing_letter_id' => $outgoing_letter->id,
+                        'outgoing_letter_id' => $lockedLetter->id,
                         'approver_id' => $request->user()->id,
                         'decision' => OutgoingLetterApproval::DECISION_APPROVED,
                     ])->save();
@@ -467,13 +518,13 @@ class OutgoingLetterController extends Controller
                     'signed_at' => $signedAt,
                     'signed_by' => $request->user()->id,
                 ];
-                if ($outgoing_letter->approved_by === null) {
+                if ($lockedLetter->approved_by === null) {
                     $updates['approved_by'] = $request->user()->id;
                 }
-                if ($outgoing_letter->approved_at === null) {
+                if ($lockedLetter->approved_at === null) {
                     $updates['approved_at'] = $signedAt;
                 }
-                $outgoing_letter->forceFill($updates)->save();
+                $lockedLetter->forceFill($updates)->save();
             });
         } catch (QueryException $e) {
             return response()->json(['message' => 'Surat gagal diterbitkan dan diarsipkan (kemungkinan nomor duplikat).'], 422);
@@ -481,7 +532,7 @@ class OutgoingLetterController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        $outgoing_letter->load(['creator', 'template', 'classificationCode', 'signer', 'approvals.approver']);
+        $outgoing_letter->refresh()->load(['creator', 'template', 'classificationCode', 'signer', 'approvals.approver']);
         ActivityLogger::log('outgoing-letters.tte', $outgoing_letter, "Surat {$outgoing_letter->registration_number} ditandatangani secara elektronik.");
         NotificationService::sendToRole(
             'staf_tu',
@@ -509,20 +560,26 @@ class OutgoingLetterController extends Controller
     ): JsonResponse {
         try {
             DB::transaction(function () use ($outgoing_letter, $documents, $numbering): void {
-                $outgoing_letter->loadMissing('classificationCode');
-                if ($outgoing_letter->classification_code_id === null) {
+                $lockedLetter = OutgoingLetter::query()
+                    ->lockForUpdate()
+                    ->findOrFail($outgoing_letter->id);
+                if ($lockedLetter->status !== OutgoingLetter::STATUS_SIGNED) {
+                    abort(422, 'Hanya surat bertanda tangan yang dapat diterbitkan.');
+                }
+                $lockedLetter->loadMissing('classificationCode');
+                if ($lockedLetter->classification_code_id === null) {
                     abort(422, 'Pilih klasifikasi arsip sebelum menerbitkan surat.');
                 }
-                if ($outgoing_letter->signature_type === 'wet'
-                    && ($outgoing_letter->signed_file_path === null || ! Storage::exists($outgoing_letter->signed_file_path))) {
+                if ($lockedLetter->signature_type === 'wet'
+                    && ($lockedLetter->signed_file_path === null || ! Storage::exists($lockedLetter->signed_file_path))) {
                     abort(422, 'Unggah PDF bertanda tangan basah sebelum menerbitkan surat.');
                 }
                 $issuedAt = now();
-                $outgoing_letter->forceFill([
-                    'classification_code_snapshot' => $outgoing_letter->classificationCode->code,
+                $lockedLetter->forceFill([
+                    'classification_code_snapshot' => $lockedLetter->classificationCode->code,
                 ])->save();
-                $officialNumber = $numbering->nextOfficialNumber($outgoing_letter, (int) $issuedAt->format('Y'), (int) $issuedAt->format('n'));
-                $outgoing_letter->forceFill([
+                $officialNumber = $numbering->nextOfficialNumber($lockedLetter, (int) $issuedAt->format('Y'), (int) $issuedAt->format('n'));
+                $lockedLetter->forceFill([
                     'letter_number' => $officialNumber['number'],
                     'official_sequence' => $officialNumber['sequence'],
                     'official_year' => $officialNumber['year'],
@@ -530,20 +587,20 @@ class OutgoingLetterController extends Controller
                     'issued_at' => $issuedAt,
                 ])->save();
 
-                if ($outgoing_letter->signature_type !== 'wet') {
-                    QrVerification::ensureFor($outgoing_letter->id)
+                if ($lockedLetter->signature_type !== 'wet') {
+                    QrVerification::ensureFor($lockedLetter->id)
                         ->forceFill(['is_active' => true, 'activated_at' => $issuedAt])
                         ->save();
 
-                    $outgoing_letter->load(['qrVerification', 'approvals.approver']);
-                    $documents->ensureStored($outgoing_letter);
+                    $lockedLetter->load(['qrVerification', 'approvals.approver']);
+                    $documents->ensureStored($lockedLetter);
                 }
             });
         } catch (QueryException $e) {
             return response()->json(['message' => 'Surat gagal diterbitkan (kemungkinan nomor duplikat).'], 422);
         }
 
-        $outgoing_letter->load(['creator', 'template', 'classificationCode', 'qrVerification']);
+        $outgoing_letter->refresh()->load(['creator', 'template', 'classificationCode', 'qrVerification']);
 
         ActivityLogger::log('outgoing-letters.issue', $outgoing_letter, "Surat {$outgoing_letter->registration_number} diterbitkan.");
         NotificationService::sendToUser(
@@ -689,7 +746,8 @@ class OutgoingLetterController extends Controller
     public function wordPreview(
         Request $request,
         OutgoingLetterWordDocumentService $documents,
-        OutgoingLetterMasterTemplateService $masterTemplates
+        OutgoingLetterMasterTemplateService $masterTemplates,
+        LetterNumberingService $numbering
     ): StreamedResponse {
         Gate::authorize('create', OutgoingLetter::class);
         $validated = $request->validate([
@@ -701,25 +759,87 @@ class OutgoingLetterController extends Controller
             ],
             'classification_code_id' => ['required', 'integer', 'exists:classification_codes,id'],
             'subject' => ['required', 'string', 'max:255'],
-            'content' => ['required', 'string', 'max:100000'],
+            'content' => ['nullable', 'string', 'max:100000'],
+            'placeholder_values' => ['sometimes', 'array'],
+            'placeholder_values.*' => ['nullable', 'string', 'max:2000'],
+            'recipient_name' => ['nullable', 'string', 'max:255'],
+            'recipient_position' => ['nullable', 'string', 'max:255'],
+            'recipient_institution' => ['nullable', 'string', 'max:255'],
+            'recipient_address' => ['nullable', 'string', 'max:2000'],
+            'letter_date' => ['sometimes', 'date'],
+            'security_classification' => ['sometimes', 'string', Rule::in(['B', 'T', 'R', 'SR'])],
+            'template_variant' => ['sometimes', 'nullable', 'string', Rule::in(['individu', 'tabel'])],
         ]);
         $template = LetterTemplate::findOrFail($validated['template_id']);
+        $metadata = $template->metadata ?? [];
         $templateKey = $masterTemplates->keyForTemplate(
-            $template->metadata['official_template_key'] ?? null,
-            $template->metadata['word_template_path'] ?? null
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null
         );
-        abort_unless($masterTemplates->isMasterDocument($templateKey), 422, 'Template ini tidak memiliki master Word resmi.');
+        $variantPaths = $metadata['word_template_variant_paths'] ?? [];
+        $variants = $masterTemplates->documentVariantsForTemplate(
+            $templateKey,
+            $metadata['word_template_path'] ?? null,
+            $variantPaths
+        );
+        $variant = $validated['template_variant'] ?? ($variants[0]['id'] ?? null);
+        abort_if(
+            $variant !== null && ! in_array($variant, array_column($variants, 'id'), true),
+            422,
+            'Variasi template yang dipilih tidak tersedia.'
+        );
+        abort_unless(
+            $masterTemplates->isMasterDocument(
+                $templateKey,
+                $metadata['word_template_path'] ?? null,
+                $variantPaths,
+                $variant
+            ),
+            422,
+            'Template ini tidak memiliki dokumen Word yang valid.'
+        );
+        $sourcePath = $masterTemplates->exportSourcePathForTemplate(
+            $templateKey,
+            $metadata['word_template_path'] ?? null,
+            $variantPaths,
+            $variant
+        );
+        abort_unless(is_string($sourcePath), 422, 'Template ini harus menggunakan file DOCX asli.');
+        $values = $this->snapshotValues($request);
+        foreach (array_keys($values) as $key) {
+            if ($key !== 'letter_date' && ! in_array($key, $template->placeholders ?? [], true)) {
+                throw ValidationException::withMessages([
+                    'placeholder_values' => "Placeholder '{$key}' tidak dikenal template ini.",
+                ]);
+            }
+        }
+
+        $classification = ClassificationCode::findOrFail($validated['classification_code_id']);
         $letter = new OutgoingLetter([
             'registration_number' => 'PRATINJAU',
             'classification_code_id' => $validated['classification_code_id'],
             'subject' => $validated['subject'],
-            'content' => $this->htmlSanitizer->sanitize($validated['content']),
+            'content' => (string) ($validated['content'] ?? ''),
+            'recipient_name' => $validated['recipient_name'] ?? null,
+            'recipient_position' => $validated['recipient_position'] ?? null,
+            'recipient_institution' => $validated['recipient_institution'] ?? null,
+            'recipient_address' => $validated['recipient_address'] ?? null,
+            'security_classification' => $validated['security_classification'] ?? 'B',
             'issued_at' => now(),
         ]);
         $letter->forceFill([
+            'letter_number' => $numbering->previewOfficialNumber(
+                $classification->code,
+                $validated['security_classification'] ?? 'B',
+                (int) now()->format('Y'),
+                (int) now()->format('n')
+            ),
+            'placeholder_values' => $values,
             'template_id' => $template->id,
             'template_name' => $template->name,
             'template_key' => $templateKey,
+            'template_variant' => $variant,
+            'template_source_path' => $sourcePath,
         ]);
         $letter->setRelation('signer', null);
 
@@ -819,7 +939,12 @@ class OutgoingLetterController extends Controller
 
         try {
             $archive = DB::transaction(function () use ($request, $outgoing_letter) {
-                $archive = ArchiveService::archive($outgoing_letter, $request->user()->id, $request->validated());
+                $metadata = $request->validated();
+                $metadata['category_id'] = $outgoing_letter->category_id ?? $metadata['category_id'] ?? null;
+                $metadata['classification_code_id'] = $outgoing_letter->classification_code_id
+                    ?? $metadata['classification_code_id']
+                    ?? null;
+                $archive = ArchiveService::archive($outgoing_letter, $request->user()->id, $metadata);
                 $outgoing_letter->forceFill(['status' => OutgoingLetter::STATUS_ARCHIVED])->save();
 
                 return $archive;
@@ -843,10 +968,15 @@ class OutgoingLetterController extends Controller
      * operator-written continuation.
      *
      * @param  array<string, mixed>|null  $values
-     * @return array{content: string, values: array|null, template_id: int|null, template_name: string|null, template_key: string|null}
+     * @return array{content: string, values: array|null, template_id: int|null, template_name: string|null, template_key: string|null, template_variant: string|null, template_source_path: string|null}
      */
-    private function buildSnapshot(mixed $templateId, mixed $values, mixed $content): array
-    {
+    private function buildSnapshot(
+        mixed $templateId,
+        mixed $values,
+        mixed $content,
+        mixed $variant,
+        OutgoingLetterMasterTemplateService $masterTemplates
+    ): array {
         if ($templateId === null) {
             $content = is_string($content) && $this->isDocumentHtml($content)
                 ? $this->htmlSanitizer->sanitize($content)
@@ -858,48 +988,87 @@ class OutgoingLetterController extends Controller
                 'template_id' => null,
                 'template_name' => null,
                 'template_key' => null,
+                'template_variant' => null,
+                'template_source_path' => null,
             ];
         }
 
         $template = LetterTemplate::findOrFail($templateId);
         $values = is_array($values) ? $values : [];
-
-        if (is_string($content) && $this->isDocumentHtml($content)) {
-            return [
-                'content' => $this->htmlSanitizer->sanitize($content),
-                'values' => $values === [] ? null : $values,
-                'template_id' => $template->id,
-                'template_name' => $template->name,
-                'template_key' => $template->metadata['official_template_key'] ?? null,
-            ];
+        $metadata = $template->metadata ?? [];
+        $templateKey = $masterTemplates->keyForTemplate(
+            $metadata['official_template_key'] ?? null,
+            $metadata['word_template_path'] ?? null
+        );
+        $variantPaths = $metadata['word_template_variant_paths'] ?? [];
+        $variants = $masterTemplates->documentVariantsForTemplate(
+            $templateKey,
+            $metadata['word_template_path'] ?? null,
+            $variantPaths
+        );
+        $variant = $variant ?: ($variants[0]['id'] ?? null);
+        if ($variant !== null && ! in_array($variant, array_column($variants, 'id'), true)) {
+            throw ValidationException::withMessages([
+                'template_variant' => 'Variasi template yang dipilih tidak tersedia.',
+            ]);
         }
-
-        $rendered = preg_replace_callback(
-            '/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/',
-            fn ($matches) => array_key_exists($matches[1], $values) && $values[$matches[1]] !== null
-                ? (string) $values[$matches[1]]
-                : $matches[0],
-            $template->body
+        $templateSourcePath = $masterTemplates->exportSourcePathForTemplate(
+            $templateKey,
+            $metadata['word_template_path'] ?? null,
+            $variantPaths,
+            $variant
         );
 
-        $additionalContent = trim((string) $content);
-        $finalContent = trim((string) $rendered);
-        if ($additionalContent !== '') {
-            $finalContent .= ($finalContent === '' ? '' : "\n\n").$additionalContent;
+        if (! is_string($templateSourcePath)) {
+            throw ValidationException::withMessages([
+                'template_id' => 'Pilih template DOCX asli untuk membuat surat.',
+            ]);
+        }
+
+        foreach (array_keys($values) as $key) {
+            if ($key !== 'letter_date' && ! in_array($key, $template->placeholders ?? [], true)) {
+                throw ValidationException::withMessages([
+                    'placeholder_values' => "Placeholder '{$key}' tidak dikenal template ini.",
+                ]);
+            }
         }
 
         return [
-            'content' => $finalContent,
+            'content' => (string) $content,
             'values' => $values === [] ? null : $values,
             'template_id' => $template->id,
             'template_name' => $template->name,
-            'template_key' => $template->metadata['official_template_key'] ?? null,
+            'template_key' => $templateKey,
+            'template_variant' => $variant,
+            'template_source_path' => $templateSourcePath,
         ];
     }
 
     private function isDocumentHtml(string $content): bool
     {
         return preg_match('/<\s*(?:p|br|div|table|ol|ul|h[1-6])\b/i', $content) === 1;
+    }
+
+    /**
+     * @param  array<string, mixed>  $defaults
+     * @return array<string, mixed>
+     */
+    private function snapshotValues(Request $request, array $defaults = []): array
+    {
+        $values = array_merge($defaults, $request->input('placeholder_values', []));
+        if ($request->filled('letter_date')) {
+            $values['letter_date'] = $request->input('letter_date');
+        }
+
+        return $values;
+    }
+
+    private function assertTteCanProceed(OutgoingLetter $letter): void
+    {
+        if (! in_array($letter->status, [OutgoingLetter::STATUS_REVIEWED, OutgoingLetter::STATUS_APPROVED], true)
+            || $letter->signature_type !== null) {
+            abort(422, 'Surat sudah ditandatangani atau tidak lagi menunggu TTE.');
+        }
     }
 
     /**

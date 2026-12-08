@@ -112,6 +112,7 @@ function formatDateTime(iso) {
   display: flex; align-items: center; justify-content: center;
   padding: var(--space-xl) var(--space-md);
   background:
+    url('/blue-cat-pattern.png') 0 0 / 1100px 900px repeat,
     linear-gradient(var(--ledger-line) 1px, transparent 1px) 0 0 / 100% 2.25rem,
     var(--background);
   border-top: 4px solid var(--ink);

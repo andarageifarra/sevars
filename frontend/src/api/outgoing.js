@@ -1,19 +1,24 @@
 import client from './client'
 
-export function listTemplates(params = {}) {
-  return client.get('/letter-templates', { params })
+export function listTemplates(params = {}, config = {}) {
+  return client.get('/letter-templates', { ...config, params })
 }
 
 export function getTemplate(id, config = {}) {
-  return client.get(`/letter-templates/${id}`, config)
+  return client.get(`/letter-templates/${id}`, { ...config, skipGlobalLoading: true })
 }
 
 export function createTemplate(payload) {
-  return client.post('/letter-templates', payload)
+  return client.post('/letter-templates', payload, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
 }
 
 export function updateTemplate(id, payload) {
-  return client.patch(`/letter-templates/${id}`, payload)
+  payload.append('_method', 'PATCH')
+  return client.post(`/letter-templates/${id}`, payload, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
 }
 
 export function deleteTemplate(id) {
@@ -24,12 +29,20 @@ export function listOutgoingLetters(params = {}) {
   return client.get('/outgoing-letters', { params })
 }
 
-export function getNextOutgoingNumbers(classificationCodeId, securityClassification = 'B') {
-  return client.get('/outgoing-letters/next-numbers', { params: { classification_code_id: classificationCodeId, security_classification: securityClassification } })
+export function getNextOutgoingNumbers(classificationCodeId, securityClassification = 'B', categoryId, signal) {
+  return client.get('/outgoing-letters/next-numbers', {
+    params: {
+      classification_code_id: classificationCodeId,
+      category_id: categoryId,
+      security_classification: securityClassification,
+    },
+    skipGlobalLoading: true,
+    signal,
+  })
 }
 
-export function getOutgoingLetter(id) {
-  return client.get(`/outgoing-letters/${id}`)
+export function getOutgoingLetter(id, config = {}) {
+  return client.get(`/outgoing-letters/${id}`, config)
 }
 
 export function createOutgoingLetter(payload) {
@@ -91,7 +104,10 @@ export function getFinalOutgoingWordDocument(id) {
 }
 
 export function getOutgoingWordPreview(payload) {
-  return client.post('/outgoing-letters/word-preview', payload, { responseType: 'blob' })
+  return client.post('/outgoing-letters/word-preview', payload, {
+    responseType: 'blob',
+    skipGlobalLoading: true,
+  })
 }
 
 export function initiateSigning(id, payload) {

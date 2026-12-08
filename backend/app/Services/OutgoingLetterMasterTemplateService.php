@@ -48,6 +48,10 @@ class OutgoingLetterMasterTemplateService
         ],
     ];
 
+    public function __construct(
+        private readonly LetterTemplateDocumentStorage $documentStorage
+    ) {}
+
     public function pathForKey(?string $key): ?string
     {
         if ($key === null || ! isset(self::FILES[$key])) {
@@ -79,7 +83,9 @@ class OutgoingLetterMasterTemplateService
 
     public function keyForTemplate(?string $key, ?string $templatePath = null): ?string
     {
-        if (($key === null || ! isset(self::FILES[$key])) && $templatePath !== null) {
+        $normalizedPath = str_replace('\\', '/', (string) $templatePath);
+        if (($key === null || ! isset(self::FILES[$key]))
+            && str_starts_with($normalizedPath, 'templates/word/')) {
             $filename = basename(str_replace('\\', '/', $templatePath));
             $key = array_search($filename, self::FILES, true) ?: $key;
         }
@@ -87,9 +93,89 @@ class OutgoingLetterMasterTemplateService
         return $key !== null && isset(self::FILES[$key]) ? $key : null;
     }
 
-    public function documentVariantsForTemplate(?string $key, ?string $templatePath = null): array
-    {
+    public function pathForTemplate(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = [],
+        ?string $variant = null
+    ): ?string {
+        $storedPath = $this->selectedStoredPath($templatePath, $variantPaths, $variant);
+        if ($storedPath !== null) {
+            $storedKey = $this->keyForTemplate(null, $storedPath);
+            if ($storedKey !== null) {
+                return $this->pathForKey($storedKey);
+            }
+
+            return $this->documentStorage->absolutePath($storedPath);
+        }
+
         $key = $this->keyForTemplate($key, $templatePath);
+
+        return $key !== null ? $this->pathForKey($key) : null;
+    }
+
+    public function storedPathForTemplate(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = [],
+        ?string $variant = null
+    ): ?string {
+        $storedPath = $this->selectedStoredPath($templatePath, $variantPaths, $variant);
+        if ($storedPath !== null) {
+            $storedKey = $this->keyForTemplate(null, $storedPath);
+            if ($storedKey !== null) {
+                return 'templates/word/'.self::FILES[$storedKey];
+            }
+
+            return $this->documentStorage->absolutePath($storedPath) !== null ? $storedPath : null;
+        }
+
+        $key = $this->keyForTemplate($key, $templatePath);
+
+        return $key !== null ? 'templates/word/'.self::FILES[$key] : null;
+    }
+
+    public function exportSourcePathForTemplate(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = [],
+        ?string $variant = null
+    ): ?string {
+        return $this->storedPathForTemplate($key, $templatePath, $variantPaths, $variant);
+    }
+
+    /**
+     * @param  array<string, string>  $variantPaths
+     */
+    private function selectedStoredPath(?string $templatePath, array $variantPaths, ?string $variant): ?string
+    {
+        if ($variant !== null) {
+            return $variantPaths[$variant] ?? null;
+        }
+        if ($templatePath !== null) {
+            return $templatePath;
+        }
+
+        $firstPath = reset($variantPaths);
+
+        return is_string($firstPath) ? $firstPath : null;
+    }
+
+    public function documentVariantsForTemplate(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = []
+    ): array {
+        $key = $this->keyForTemplate($key, $templatePath);
+        if ($key === null && isset($variantPaths['individu'], $variantPaths['tabel'])
+            && $this->pathForTemplate(null, $templatePath, $variantPaths, 'individu') !== null
+            && $this->pathForTemplate(null, $templatePath, $variantPaths, 'tabel') !== null) {
+            return [
+                ['id' => 'individu', 'label' => 'Format individu'],
+                ['id' => 'tabel', 'label' => 'Format tabel'],
+            ];
+        }
+
         $definition = $key !== null ? (self::MULTI_FORM_TEMPLATES[$key] ?? null) : null;
         $path = $this->pathForKey($key);
         if ($definition === null || $path === null || ! is_file($path)) {
@@ -128,15 +214,29 @@ class OutgoingLetterMasterTemplateService
     public function htmlForTemplate(
         ?string $key,
         ?string $templatePath = null,
-        ?string $variant = null
+        ?string $variant = null,
+        array $variantPaths = []
     ): ?string {
         $key = $this->keyForTemplate($key, $templatePath);
-        $html = $this->htmlForKey($key);
+        $variants = $this->documentVariantsForTemplate($key, $templatePath, $variantPaths);
+        if ($key === null && $variantPaths !== []) {
+            $variant ??= $variants[0]['id'] ?? null;
+            if ($variant !== null && ! in_array($variant, array_column($variants, 'id'), true)) {
+                throw new RuntimeException('Variasi dokumen template Word tidak dikenal.');
+            }
+            $path = $this->pathForTemplate(null, $templatePath, $variantPaths, $variant);
+            if ($path === null || ! is_file($path)) {
+                throw new RuntimeException('File template Word yang dipilih tidak ditemukan.');
+            }
+
+            return $this->convertDocument(IOFactory::load($path), $path, null);
+        }
+
+        $html = $key !== null ? $this->htmlForKey($key) : $this->htmlForUploadedTemplate($templatePath);
         if ($html === null) {
             return null;
         }
 
-        $variants = $this->documentVariantsForTemplate($key);
         if ($variants === []) {
             return $html;
         }
@@ -146,12 +246,23 @@ class OutgoingLetterMasterTemplateService
             throw new RuntimeException('Variasi dokumen master Word tidak dikenal.');
         }
 
-        return $this->htmlForVariant($html, $key, $variant);
+        $variantHtml = $this->htmlForVariant($html, $key, $variant);
+
+        return $key !== 'surat-perjalanan-dinas'
+            ? $this->ensureMasterLetterhead($variantHtml, $this->pathForKey($key))
+            : $variantHtml;
     }
 
-    public function headerHtmlForTemplate(?string $key, ?string $templatePath = null): string
-    {
-        return $this->headerHtmlForKey($this->keyForTemplate($key, $templatePath));
+    public function headerHtmlForTemplate(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = [],
+        ?string $variant = null
+    ): string {
+        $resolvedKey = $this->keyForTemplate($key, $templatePath);
+        $path = $this->pathForTemplate($resolvedKey, $templatePath, $variantPaths, $variant);
+
+        return $path === null ? '' : $this->headerHtmlForPath($path, $resolvedKey);
     }
 
     /**
@@ -173,9 +284,13 @@ class OutgoingLetterMasterTemplateService
      *     paper_size: string
      * }|null
      */
-    public function pageSetupForTemplate(?string $key, ?string $templatePath = null): ?array
-    {
-        $path = $this->pathForKey($this->keyForTemplate($key, $templatePath));
+    public function pageSetupForTemplate(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = [],
+        ?string $variant = null
+    ): ?array {
+        $path = $this->pathForTemplate($key, $templatePath, $variantPaths, $variant);
         if ($path === null) {
             return null;
         }
@@ -256,7 +371,13 @@ class OutgoingLetterMasterTemplateService
     public function headerHtmlForKey(?string $key): string
     {
         $path = $this->pathForKey($key);
-        if ($path === null || ! is_file($path)) {
+
+        return $path === null ? '' : $this->headerHtmlForPath($path, $key);
+    }
+
+    private function headerHtmlForPath(string $path, ?string $key): string
+    {
+        if (! is_file($path)) {
             return '';
         }
 
@@ -279,7 +400,26 @@ class OutgoingLetterMasterTemplateService
         $elementsProperty->setValue($section, $header->getElements());
 
         try {
-            return $this->convertDocument($document, $path, $key);
+            $headerHtml = $this->convertDocument($document, $path, $key);
+
+            return preg_replace_callback(
+                '/<img\b([^>]*)>/i',
+                static function (array $matches): string {
+                    $attrs = $matches[1];
+                    if (preg_match('/style\s*=\s*"([^"]*)"/i', $attrs, $styleMatch) === 1) {
+                        $existingStyle = trim($styleMatch[1], " \t\n\r\0\x0B;");
+                        if (! str_contains(strtolower($existingStyle), 'max-width')) {
+                            $existingStyle .= ($existingStyle === '' ? '' : ';').'max-width:28mm;max-height:36mm;height:auto';
+                            $attrs = preg_replace('/style\s*=\s*"[^"]*"/i', 'style="'.$existingStyle.'"', $attrs, 1) ?? $attrs;
+                        }
+
+                        return '<img'.$attrs.'>';
+                    }
+
+                    return '<img'.$attrs.' style="max-width:28mm;max-height:36mm;height:auto">';
+                },
+                $headerHtml
+            ) ?? $headerHtml;
         } finally {
             $elementsProperty->setValue($section, $sectionElements);
         }
@@ -419,22 +559,38 @@ class OutgoingLetterMasterTemplateService
             $paragraphs = '';
             foreach ($textBox->getElementsByTagNameNS($wordNamespace, 'p') as $paragraph) {
                 if ($paragraph instanceof DOMElement) {
-                    $paragraphs .= $this->renderWordParagraph($paragraph, $styles);
+                    $renderedParagraph = $this->renderWordParagraph($paragraph, $styles);
+                    $paragraphs .= preg_replace(
+                        '/(?:<br\b[^>]*>\s*)+((?:<\/span>\s*)*)<\/p>$/i',
+                        '$1</p>',
+                        $renderedParagraph
+                    ) ?? $renderedParagraph;
                 }
             }
 
-            $image = $this->packageHeaderImage($zip, $headerPath, $header);
-            if ($image === '') {
-                return $paragraphs;
+            $headerImage = $this->packageHeaderImage($zip, $headerPath, $header);
+            if ($headerImage['html'] === '') {
+                if (trim(strip_tags($paragraphs)) === '') {
+                    return null;
+                }
+
+                return '<table class="master-letterhead" style="width:100%;border:0;border-collapse:collapse;table-layout:fixed;margin:0;margin-bottom:8pt">'
+                    .'<colgroup><col style="width:100%" /></colgroup><tbody><tr>'
+                    .'<td style="width:100%;border:0;border-bottom:3pt double #000;padding:0 0 4pt;vertical-align:middle;text-align:center;line-height:1.15;box-sizing:border-box">'
+                    .$paragraphs
+                    .'</td></tr></tbody></table>';
             }
 
-            return '<table style="width:100%;border:0;border-collapse:collapse;table-layout:fixed;margin:0">'
-                .'<tbody><tr>'
-                .'<td style="width:24mm;border:0;padding:0;vertical-align:middle;text-align:center">'.$image.'</td>'
-                .'<td style="border:0;padding:0 0 0 2mm;vertical-align:middle;text-align:center">'
+            $logoWidth = sprintf('%.3fmm', $headerImage['width_mm']);
+            $textWidth = 'calc(100% - '.$logoWidth.')';
+
+            return '<table class="master-letterhead" style="width:100%;border:0;border-collapse:collapse;table-layout:fixed;margin:0;margin-bottom:8pt">'
+                .'<colgroup><col style="width:'.$logoWidth.'" /><col style="width:'.$textWidth.'" /></colgroup><tbody><tr>'
+                .'<td style="width:'.$logoWidth.';border:0;border-bottom:3pt double #000;padding:0 0 4pt;vertical-align:top;text-align:left;box-sizing:border-box">'
+                .$headerImage['html'].'</td>'
+                .'<td style="width:'.$textWidth.';border:0;border-bottom:3pt double #000;padding:0 0 4pt;vertical-align:middle;text-align:center;line-height:1.15;box-sizing:border-box">'
                 .$paragraphs
-                .'</td></tr><tr><td colspan="2" style="height:3px;border-top:1px solid #000;'
-                .'border-bottom:2px solid #000;padding:0;line-height:0"></td></tr></tbody></table>';
+                .'</td></tr></tbody></table>';
         } finally {
             $zip->close();
         }
@@ -450,6 +606,8 @@ class OutgoingLetterMasterTemplateService
             return null;
         }
 
+        $hasFirstPageHeader = $section->getElementsByTagNameNS($wordNamespace, 'titlePg')->length > 0;
+        $firstReference = null;
         $defaultReference = null;
         $fallbackReference = null;
         foreach ($section->getElementsByTagNameNS($wordNamespace, 'headerReference') as $reference) {
@@ -457,13 +615,15 @@ class OutgoingLetterMasterTemplateService
                 continue;
             }
             $fallbackReference ??= $reference;
-            if ($reference->getAttributeNS($wordNamespace, 'type') === 'default') {
+            $referenceType = $reference->getAttributeNS($wordNamespace, 'type');
+            if ($referenceType === 'first') {
+                $firstReference = $reference;
+            } elseif ($referenceType === 'default') {
                 $defaultReference = $reference;
-                break;
             }
         }
 
-        $reference = $defaultReference ?? $fallbackReference;
+        $reference = ($hasFirstPageHeader ? ($firstReference ?? $defaultReference) : $defaultReference) ?? $fallbackReference;
         if (! $reference instanceof DOMElement) {
             return null;
         }
@@ -490,13 +650,54 @@ class OutgoingLetterMasterTemplateService
         throw new RuntimeException('Relasi kop default pada master Word tidak ditemukan.');
     }
 
-    private function packageHeaderImage(ZipArchive $zip, string $headerPath, DOMDocument $header): string
+    /**
+     * @return array{html: string, width_mm: float, height_mm: float}
+     */
+    private function packageHeaderImage(ZipArchive $zip, string $headerPath, DOMDocument $header): array
     {
-        return $this->packageImage($zip, $headerPath, $header, 'flex:none');
+        $image = $this->packageImage($zip, $headerPath, $header, 'display:block');
+        if ($image === '') {
+            return ['html' => '', 'width_mm' => 0.0, 'height_mm' => 0.0];
+        }
+
+        return [
+            'html' => $image,
+            ...$this->packageImageDimensions($image),
+        ];
     }
 
-    private function packageImage(ZipArchive $zip, string $partPath, DOMNode $container, string $style): string
+    /**
+     * @return array{width_mm: float, height_mm: float}
+     */
+    private function packageImageDimensions(string $image): array
     {
+        if (preg_match(
+            '/<span\b[^>]*style="[^"]*?width:([0-9.]+)mm;height:([0-9.]+)mm/i',
+            $image,
+            $dimensions
+        )) {
+            return [
+                'width_mm' => (float) $dimensions[1],
+                'height_mm' => (float) $dimensions[2],
+            ];
+        }
+
+        if (preg_match('/<img\b[^>]*style="[^"]*?max-width:([0-9.]+)mm/i', $image, $fallback)) {
+            return [
+                'width_mm' => (float) $fallback[1],
+                'height_mm' => (float) $fallback[1],
+            ];
+        }
+
+        return ['width_mm' => 24.0, 'height_mm' => 30.0];
+    }
+
+    private function packageImage(
+        ZipArchive $zip,
+        string $partPath,
+        DOMNode $container,
+        string $style
+    ): string {
         $blip = $container->getElementsByTagNameNS(
             'http://schemas.openxmlformats.org/drawingml/2006/main',
             'blip'
@@ -535,7 +736,6 @@ class OutgoingLetterMasterTemplateService
                 'png' => 'image/png',
                 default => 'application/octet-stream',
             };
-
             $pictureNamespace = 'http://schemas.openxmlformats.org/drawingml/2006/picture';
             $drawingNamespace = 'http://schemas.openxmlformats.org/drawingml/2006/main';
             $picture = $container->getElementsByTagNameNS($pictureNamespace, 'pic')->item(0);
@@ -589,8 +789,13 @@ class OutgoingLetterMasterTemplateService
                     .base64_encode($image).'" alt="" style="'.$imageStyle.'"></span>';
             }
 
+            $constrainedStyle = rtrim($style, ';');
+            if (! str_contains(strtolower($constrainedStyle), 'max-width')) {
+                $constrainedStyle .= ($constrainedStyle === '' ? '' : ';').'max-width:26mm;max-height:36mm;width:auto;height:auto';
+            }
+
             return '<img src="data:'.$mime.';base64,'.base64_encode($image)
-                .'" alt="" style="'.htmlspecialchars($style, ENT_QUOTES, 'UTF-8').'">';
+                .'" alt="" style="'.htmlspecialchars($constrainedStyle, ENT_QUOTES, 'UTF-8').'">';
         }
 
         return '';
@@ -646,6 +851,19 @@ class OutgoingLetterMasterTemplateService
         }
 
         return $this->convertDocument(IOFactory::load($path), $path, $key);
+    }
+
+    private function htmlForUploadedTemplate(?string $templatePath): ?string
+    {
+        $path = $this->pathForTemplate(null, $templatePath);
+        if ($path === null) {
+            return null;
+        }
+        if (! is_file($path)) {
+            throw new RuntimeException('File template Word yang diunggah tidak ditemukan.');
+        }
+
+        return $this->convertDocument(IOFactory::load($path), $path, null);
     }
 
     private function htmlForVariant(string $html, string $key, string $variant): string
@@ -786,8 +1004,9 @@ class OutgoingLetterMasterTemplateService
                 throw new RuntimeException("Isi master Word '{$key}' tidak dapat dibaca untuk editor.");
             }
 
-            if ($key !== 'surat-perjalanan-dinas') {
+            if ($key !== null && $key !== 'surat-perjalanan-dinas') {
                 $this->applyWordParagraphFormatting($htmlDocument, $content, $path, $key);
+                $this->keepOfficialSignatureLinesUnwrapped($content);
                 $this->structureLetterFieldParagraphs($htmlDocument, $content);
             }
 
@@ -795,14 +1014,22 @@ class OutgoingLetterMasterTemplateService
                 $this->keepSppdSignerUnwrapped($content);
                 $this->applySppdTableFormatting($content, $path);
                 $this->restoreSppdBodyLetterhead($htmlDocument, $content, $path);
-                $this->trimBlankParagraphsAfterSppdLetterhead($content);
+                $this->trimBlankParagraphsAfterLetterhead($content);
+                $this->structureSppdHeaderAndSignature($content);
             }
 
-            $this->trimBlankParagraphsAfterLetterFields($content);
-            $this->trimLeadingBlankParagraphs($content);
-            $this->trimTrailingBlankParagraphs($content);
+            $this->lockDocumentTableLayout($content);
+            if ($key !== null) {
+                $this->trimBlankParagraphsAfterLetterFields($content);
+                $this->trimLeadingBlankParagraphs($content);
+                $this->trimTrailingBlankParagraphs($content);
+            }
 
-            return $this->serializeChildren($htmlDocument, $content);
+            $htmlContent = $this->serializeChildren($htmlDocument, $content);
+
+            return $key !== null && $key !== 'surat-perjalanan-dinas'
+                ? $this->ensureMasterLetterhead($htmlContent, $path)
+                : $htmlContent;
         } finally {
             if (is_file($temporaryPath)) {
                 unlink($temporaryPath);
@@ -959,9 +1186,14 @@ class OutgoingLetterMasterTemplateService
             if ($firstRun instanceof DOMElement && $firstRun->getAttribute('style') !== '') {
                 $tableStyles[] = $firstRun->getAttribute('style');
             }
+            if (preg_match('/(?:^|;)\s*font-family\s*:\s*([^;]+)/i', $paragraph->getAttribute('style'), $fontFamily)) {
+                $tableStyles[] = 'font-family:'.trim($fontFamily[1]);
+            }
             if (preg_match('/(?:^|;)\s*line-height\s*:\s*([^;]+)/i', $paragraph->getAttribute('style'), $lineHeight)) {
                 $tableStyles[] = 'line-height:'.trim($lineHeight[1]);
             }
+            $tableStyles[] = 'font-size:12pt';
+            $tableStyles[] = 'line-height:1.15';
             $table->setAttribute('style', implode(';', $tableStyles));
 
             $body = $document->createElement('tbody');
@@ -981,9 +1213,44 @@ class OutgoingLetterMasterTemplateService
                 $tableRow->appendChild($value);
                 $body->appendChild($tableRow);
             }
+            $table->setAttribute('class', 'outgoing-letter-fields');
+            $columnGroup = $document->createElement('colgroup');
+            foreach (['24mm', '4mm', 'calc(100% - 28mm)'] as $width) {
+                $column = $document->createElement('col');
+                $column->setAttribute('style', 'width:'.$width);
+                $columnGroup->appendChild($column);
+            }
             $table->appendChild($body);
+            $table->insertBefore($columnGroup, $body);
             $paragraph->parentNode?->insertBefore($table, $paragraph);
             $paragraph->parentNode?->removeChild($paragraph);
+        }
+    }
+
+    private function keepOfficialSignatureLinesUnwrapped(DOMNode $content): void
+    {
+        if (! $content instanceof DOMElement) {
+            return;
+        }
+
+        foreach ($content->getElementsByTagName('p') as $paragraph) {
+            if (! $paragraph instanceof DOMElement) {
+                continue;
+            }
+
+            $text = strtoupper($this->normalizeLetterheadText($paragraph->textContent));
+            if (! str_contains($text, 'DADANHERMAWAN')
+                && ! str_contains($text, 'HATASKOM')
+                && ! str_contains($text, 'NIP197701142014101003')
+                && ! str_contains($text, 'NIP1975072120141003')) {
+                continue;
+            }
+
+            $style = trim($paragraph->getAttribute('style'));
+            $paragraph->setAttribute(
+                'style',
+                rtrim($style, ';').($style === '' ? '' : ';').'white-space:nowrap'
+            );
         }
     }
 
@@ -1028,7 +1295,7 @@ class OutgoingLetterMasterTemplateService
         }
     }
 
-    private function trimBlankParagraphsAfterSppdLetterhead(DOMNode $content): void
+    private function trimBlankParagraphsAfterLetterhead(DOMNode $content): void
     {
         foreach ($content->childNodes as $child) {
             if (! $child instanceof DOMElement || $child->localName !== 'table'
@@ -1054,6 +1321,218 @@ class OutgoingLetterMasterTemplateService
 
             return;
         }
+    }
+
+    private function lockDocumentTableLayout(DOMNode $content): void
+    {
+        foreach ($content->getElementsByTagName('table') as $table) {
+            if (! $table instanceof DOMElement) {
+                continue;
+            }
+
+            $style = trim($table->getAttribute('style'));
+            preg_match('/(?:^|;)\s*width\s*:\s*([^;]+)/i', $style, $widthMatch);
+            $tableWidth = trim($widthMatch[1] ?? '');
+            $style = preg_replace('/(?:^|;)\s*(?:width|table-layout|border-collapse)\s*:[^;]*/i', '', $style) ?? $style;
+            $style = trim($style, " \t\n\r\0\x0B;");
+            $table->setAttribute(
+                'style',
+                ($style === '' ? '' : $style.';').'width:'.($tableWidth !== '' ? $tableWidth : '100%').';table-layout:fixed;border-collapse:collapse'
+            );
+            $this->lockTableColumns($table);
+
+            foreach ($this->tableRows($table) as $row) {
+                foreach ($row->childNodes as $cell) {
+                    if (! $cell instanceof DOMElement || ! in_array($cell->localName, ['td', 'th'], true)) {
+                        continue;
+                    }
+                    $cellStyle = rtrim(trim($cell->getAttribute('style')), ';');
+                    $cellText = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $cell->textContent) ?? '');
+                    if (preg_match('/^\d{1,2}\.?$/u', $cellText)) {
+                        $cellStyle .= ($cellStyle === '' ? '' : ';').'white-space:nowrap;text-align:center';
+                    }
+                    $cell->setAttribute(
+                        'style',
+                        ($cellStyle === '' ? '' : $cellStyle.';')
+                            .'box-sizing:border-box;overflow-wrap:break-word;word-break:normal'
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * @return list<DOMElement>
+     */
+    private function tableRows(DOMElement $table): array
+    {
+        $rows = [];
+        foreach ($table->childNodes as $child) {
+            if (! $child instanceof DOMElement) {
+                continue;
+            }
+            if ($child->localName === 'tr') {
+                $rows[] = $child;
+            } elseif (in_array($child->localName, ['tbody', 'thead', 'tfoot'], true)) {
+                foreach ($child->childNodes as $row) {
+                    if ($row instanceof DOMElement && $row->localName === 'tr') {
+                        $rows[] = $row;
+                    }
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    private function ensureMasterLetterhead(string $html, ?string $path): string
+    {
+        if ($path === null
+            || preg_match('/\bclass\s*=\s*["\'][^"\']*\b(?:master-letterhead|sppd-letterhead)\b/i', $html) === 1) {
+            return $html;
+        }
+
+        $letterhead = $this->packageHeaderHtml($path);
+        if ($letterhead === null || $letterhead === '') {
+            throw new RuntimeException('Kop surat pada master Word tidak dapat dimasukkan ke isi variasi.');
+        }
+
+        return $letterhead."\n".$html;
+    }
+
+    private function lockTableColumns(DOMElement $table): void
+    {
+        $rows = $this->tableRows($table);
+        $columnCount = 0;
+        $firstRow = null;
+        foreach ($rows as $row) {
+            $rowColumns = 0;
+            foreach ($row->childNodes as $cell) {
+                if ($cell instanceof DOMElement && in_array($cell->localName, ['td', 'th'], true)) {
+                    $rowColumns += max(1, (int) $cell->getAttribute('colspan'));
+                }
+            }
+            if ($rowColumns > $columnCount) {
+                $columnCount = $rowColumns;
+                $firstRow = $row;
+            }
+        }
+        if ($columnCount < 1) {
+            return;
+        }
+
+        $widths = match ($table->getAttribute('class')) {
+            'master-letterhead', 'sppd-letterhead', 'sppd-primary-grid' => $this->inferredTableColumnWidths(
+                $table,
+                $firstRow,
+                $columnCount
+            ),
+            'sppd-continuation-grid' => ['50%', '50%'],
+            'sppd-metadata-grid' => ['2.2cm', '0.35cm', 'calc(100% - 2.55cm)'],
+            'sppd-signature-block' => ['52%', '48%'],
+            'outgoing-letter-fields' => ['24mm', '4mm', 'calc(100% - 28mm)'],
+            default => $this->inferredTableColumnWidths($table, $firstRow, $columnCount),
+        };
+        if (count($widths) !== $columnCount) {
+            $widths = array_fill(0, $columnCount, sprintf('%.4f%%', 100 / $columnCount));
+        }
+
+        $columnGroup = null;
+        foreach ($table->childNodes as $child) {
+            if ($child instanceof DOMElement && $child->localName === 'colgroup') {
+                $columnGroup = $child;
+                break;
+            }
+        }
+        if (! $columnGroup instanceof DOMElement) {
+            $columnGroup = $table->ownerDocument->createElement('colgroup');
+            $table->insertBefore($columnGroup, $table->firstChild);
+        } else {
+            while ($columnGroup->firstChild !== null) {
+                $columnGroup->removeChild($columnGroup->firstChild);
+            }
+        }
+
+        foreach ($widths as $width) {
+            $column = $table->ownerDocument->createElement('col');
+            $column->setAttribute('style', 'width:'.$width);
+            $columnGroup->appendChild($column);
+        }
+    }
+
+    /**
+     * @param  list<float>  $widths
+     */
+    private function setTableColumnGroup(DOMElement $table, array $widths): void
+    {
+        $columnGroup = null;
+        foreach ($table->childNodes as $child) {
+            if ($child instanceof DOMElement && $child->localName === 'colgroup') {
+                $columnGroup = $child;
+                break;
+            }
+        }
+
+        if (! $columnGroup instanceof DOMElement) {
+            $columnGroup = $table->ownerDocument->createElement('colgroup');
+            $table->insertBefore($columnGroup, $table->firstChild);
+        } else {
+            while ($columnGroup->firstChild !== null) {
+                $columnGroup->removeChild($columnGroup->firstChild);
+            }
+        }
+
+        foreach ($widths as $width) {
+            $column = $table->ownerDocument->createElement('col');
+            $column->setAttribute('style', 'width:'.sprintf('%.4f%%', $width));
+            $columnGroup->appendChild($column);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function inferredTableColumnWidths(DOMElement $table, ?DOMElement $firstRow, int $columnCount): array
+    {
+        foreach ($table->childNodes as $child) {
+            if (! $child instanceof DOMElement || $child->localName !== 'colgroup') {
+                continue;
+            }
+            $widths = [];
+            foreach ($child->childNodes as $column) {
+                if ($column instanceof DOMElement && $column->localName === 'col') {
+                    preg_match('/(?:^|;)\s*width\s*:\s*([^;]+)/i', $column->getAttribute('style'), $match);
+                    $widths[] = trim($match[1] ?? $column->getAttribute('width'));
+                }
+            }
+            if (count($widths) === $columnCount && ! in_array('', $widths, true)) {
+                return $widths;
+            }
+        }
+
+        $widths = [];
+        if ($firstRow instanceof DOMElement) {
+            foreach ($firstRow->childNodes as $cell) {
+                if (! $cell instanceof DOMElement || ! in_array($cell->localName, ['td', 'th'], true)) {
+                    continue;
+                }
+                preg_match('/(?:^|;)\s*width\s*:\s*([^;]+)/i', $cell->getAttribute('style'), $match);
+                $cellWidth = trim($match[1] ?? $cell->getAttribute('width'));
+                $span = max(1, (int) $cell->getAttribute('colspan'));
+                if ($cellWidth === '') {
+                    return array_fill(0, $columnCount, sprintf('%.4f%%', 100 / $columnCount));
+                }
+                for ($index = 0; $index < $span; $index++) {
+                    $widths[] = $span > 1 && preg_match('/^(\d+(?:\.\d+)?)%$/', $cellWidth, $match)
+                        ? sprintf('%.4f%%', (float) $match[1] / $span)
+                        : $cellWidth;
+                }
+            }
+        }
+
+        return count($widths) === $columnCount
+            ? $widths
+            : array_fill(0, $columnCount, sprintf('%.4f%%', 100 / $columnCount));
     }
 
     private function trimBlankParagraphsAfterLetterFields(DOMNode $content): void
@@ -1136,6 +1615,61 @@ class OutgoingLetterMasterTemplateService
             throw new RuntimeException('Kop surat pada master SPPD tidak dapat dibentuk untuk editor.');
         }
 
+        $letterheadTable = $fragmentDocument->getElementsByTagName('table')->item(0);
+        $headerRow = $fragmentDocument->getElementsByTagName('tr')->item(0);
+        if (! $letterheadTable instanceof DOMElement || ! $headerRow instanceof DOMElement) {
+            throw new RuntimeException('Tabel kop surat master SPPD tidak lengkap.');
+        }
+
+        $letterheadCells = [];
+        foreach ($headerRow->childNodes as $child) {
+            if ($child instanceof DOMElement && in_array($child->localName, ['td', 'th'], true)) {
+                $letterheadCells[] = $child;
+            }
+        }
+        if (count($letterheadCells) !== 2) {
+            throw new RuntimeException('Kolom kop surat master SPPD tidak valid.');
+        }
+
+        $letterheadTable->setAttribute('class', 'sppd-letterhead');
+        $logoWidth = sprintf('%.3fmm', $letterhead['logo_width_mm']);
+        $textWidth = 'calc(100% - '.$logoWidth.')';
+        $letterheadTable->setAttribute(
+            'style',
+            'width:100%;margin:0 0 8pt;table-layout:fixed;border-collapse:collapse'
+        );
+        $letterheadCells[0]->setAttribute(
+            'style',
+            'width:'.$logoWidth.';border:0;padding:0 6pt 4pt 0;'
+                .'vertical-align:top;text-align:left;box-sizing:border-box'
+        );
+        $letterheadCells[1]->setAttribute(
+            'style',
+            'width:'.$textWidth.';border:0;padding:0 0 4pt 0;'
+                .'vertical-align:middle;text-align:center;line-height:1.15;box-sizing:border-box'
+        );
+
+        $letterheadRows = [];
+        foreach ($letterheadTable->getElementsByTagName('tr') as $row) {
+            if ($row !== $headerRow) {
+                $letterheadRows[] = $row;
+            }
+        }
+        foreach ($letterheadRows as $row) {
+            if ($this->normalizeLetterheadText($row->textContent) === ''
+                && $row->getElementsByTagName('img')->length === 0) {
+                foreach ($row->childNodes as $cell) {
+                    if ($cell instanceof DOMElement && in_array($cell->localName, ['td', 'th'], true)) {
+                        $cell->setAttribute(
+                            'style',
+                            'height:3pt;border-top:0;border-bottom:3pt double #000;'
+                                .'border-left:0;border-right:0;padding:0;line-height:0'
+                        );
+                    }
+                }
+            }
+        }
+
         $fragment = $htmlDocument->createDocumentFragment();
         foreach ($fragmentWrapper->childNodes as $child) {
             $imported = $htmlDocument->importNode($child, true);
@@ -1164,6 +1698,452 @@ class OutgoingLetterMasterTemplateService
             );
 
             return;
+        }
+    }
+
+    private function structureSppdHeaderAndSignature(DOMNode $content): void
+    {
+        $letterhead = null;
+        $title = null;
+        foreach ($content->childNodes as $child) {
+            if (! $child instanceof DOMElement) {
+                continue;
+            }
+
+            if ($child->localName === 'table'
+                && str_contains(
+                    $this->normalizeLetterheadText($child->textContent),
+                    'PEMERINTAHDAERAHPROVINSIJAWABARAT'
+                )) {
+                $letterhead = $child;
+            }
+
+            if ($child->localName === 'p'
+                && str_contains(
+                    $this->normalizeLetterheadText($child->textContent),
+                    'SURATPERJALANANDINAS(SPD)'
+                )) {
+                $title = $child;
+            }
+        }
+
+        if ($letterhead === null || $title === null) {
+            throw new RuntimeException('Blok kop atau judul pada master SPPD tidak ditemukan.');
+        }
+
+        $document = $content->ownerDocument;
+        if (! $document instanceof DOMDocument) {
+            throw new RuntimeException('Dokumen SPPD tidak dapat diperbarui.');
+        }
+
+        $title->setAttribute(
+            'style',
+            'margin:0 0 8pt;text-align:center;font-weight:700;text-decoration:underline;line-height:1.15'
+        );
+
+        $metadata = $document->createElement('table');
+        $metadata->setAttribute('class', 'sppd-metadata-grid');
+        $metadata->setAttribute(
+            'style',
+            'width:68mm;margin-left:auto;margin-right:0;margin-bottom:8pt;table-layout:fixed;border-collapse:collapse'
+        );
+        $metadataBody = $document->createElement('tbody');
+        $metadata->appendChild($metadataBody);
+        $metadataParagraphs = [];
+        for ($node = $letterhead->nextSibling; $node !== null && $node !== $title;) {
+            $next = $node->nextSibling;
+            if ($node instanceof DOMElement && $node->localName === 'p'
+                && ! $this->isBlankParagraph($node)) {
+                $metadataParagraphs[] = $node;
+            }
+            $content->removeChild($node);
+            $node = $next;
+        }
+
+        $metadataRows = [];
+        for ($index = 0; $index < count($metadataParagraphs); $index++) {
+            $paragraph = $metadataParagraphs[$index];
+            if (! $paragraph instanceof DOMElement) {
+                continue;
+            }
+            $text = preg_replace('/[\s\x{00A0}]+/u', ' ', trim($paragraph->textContent)) ?? '';
+            if (! str_contains($text, ':')) {
+                continue;
+            }
+            [$label, $value] = array_map('trim', explode(':', $text, 2));
+            $normalizedLabel = strtoupper(str_replace(' ', '', $label));
+            $rowKey = match (true) {
+                str_contains($normalizedLabel, 'LEMBARKE') => 'lembar',
+                str_contains($normalizedLabel, 'KODENO') => 'kode',
+                str_contains($normalizedLabel, 'NOMOR') => 'nomor',
+                default => null,
+            };
+            if ($rowKey !== null) {
+                if ($rowKey === 'nomor'
+                    && isset($metadataParagraphs[$index + 1])
+                    && $metadataParagraphs[$index + 1] instanceof DOMElement
+                    && str_contains(
+                        $this->normalizeLetterheadText($metadataParagraphs[$index + 1]->textContent),
+                        'SMKN11BDG/2026'
+                    )) {
+                    $value .= "\n".trim($metadataParagraphs[$index + 1]->textContent);
+                    $metadataParagraphs[$index + 1] = null;
+                }
+                $metadataRows[$rowKey] = [$label, $value];
+            }
+        }
+
+        foreach (['lembar', 'kode', 'nomor'] as $rowKey) {
+            if (! isset($metadataRows[$rowKey])) {
+                throw new RuntimeException('Baris metadata SPPD tidak lengkap.');
+            }
+            $row = $document->createElement('tr');
+            foreach ([
+                ['width:2.2cm', $metadataRows[$rowKey][0]],
+                ['width:0.35cm', ':'],
+                ['width:42.5mm', $metadataRows[$rowKey][1]],
+            ] as [$cellWidth, $cellText]) {
+                $cell = $document->createElement('td');
+                $cell->setAttribute(
+                    'style',
+                    $cellWidth.';border:0;padding:0;white-space:nowrap;vertical-align:top;text-align:left;'
+                        .'font-size:'.($rowKey === 'nomor' && str_contains($cellWidth, '42.5mm') ? '7pt' : '8pt')
+                        .';line-height:1.1'
+                );
+                $paragraph = $document->createElement('p');
+                $paragraph->setAttribute('style', 'margin:0;line-height:1.1;white-space:nowrap');
+                if ($rowKey === 'nomor' && str_contains($cellWidth, '42.5mm') && str_contains($cellText, "\n")) {
+                    [$firstLine, $secondLine] = explode("\n", $cellText, 2);
+                    $paragraph->appendChild($document->createTextNode($firstLine));
+                    $paragraph->appendChild($document->createElement('br'));
+                    $paragraph->appendChild($document->createTextNode($secondLine));
+                } else {
+                    $paragraph->appendChild($document->createTextNode($cellText));
+                }
+                $cell->appendChild($paragraph);
+                $row->appendChild($cell);
+            }
+            $metadataBody->appendChild($row);
+        }
+
+        if ($metadataBody->childNodes->length === 0) {
+            throw new RuntimeException('Metadata halaman SPPD tidak ditemukan.');
+        }
+        $content->insertBefore($metadata, $title);
+
+        $primaryTable = null;
+        $continuationTable = null;
+        foreach ($content->getElementsByTagName('table') as $table) {
+            if (! $table instanceof DOMElement) {
+                continue;
+            }
+            if ($table->getAttribute('class') === 'sppd-primary-grid') {
+                $primaryTable = $table;
+            } elseif ($table->getAttribute('class') === 'sppd-continuation-grid') {
+                $continuationTable = $table;
+            }
+        }
+        if ($primaryTable === null || $continuationTable === null) {
+            throw new RuntimeException('Tabel utama atau tabel lanjutan SPPD tidak ditemukan.');
+        }
+
+        for ($node = $title->nextSibling; $node !== null && $node !== $primaryTable;) {
+            $next = $node->nextSibling;
+            if (($node instanceof \DOMText && trim(str_replace("\u{00A0}", ' ', $node->textContent)) === '')
+                || $this->isBlankParagraph($node)) {
+                $content->removeChild($node);
+            } else {
+                break;
+            }
+            $node = $next;
+        }
+
+        $this->alignSppdFollowerRows($primaryTable);
+        $this->normalizeSppdContinuationGrid($continuationTable);
+
+        $signature = $document->createElement('table');
+        $signature->setAttribute('class', 'sppd-signature-block');
+        $signature->setAttribute(
+            'style',
+            'width:100%;margin-top:4pt;table-layout:fixed;border-collapse:collapse;break-inside:avoid;page-break-inside:avoid'
+        );
+        $signatureBody = $document->createElement('tbody');
+        $signatureRow = $document->createElement('tr');
+        $signatureSpacer = $document->createElement('td');
+        $signatureSpacer->setAttribute('style', 'width:52%;border:0;padding:0 10mm 0 8.5mm');
+        $signatureCell = $document->createElement('td');
+        $signatureCell->setAttribute(
+            'style',
+            'width:48%;border:0;padding:0 0 0 4mm;vertical-align:top'
+        );
+        $signature->appendChild($signatureBody);
+        $signatureBody->appendChild($signatureRow);
+        $signatureRow->appendChild($signatureSpacer);
+        $signatureRow->appendChild($signatureCell);
+        $signatureParagraphs = [];
+        for ($node = $primaryTable->nextSibling; $node !== null && $node !== $continuationTable;) {
+            $next = $node->nextSibling;
+            if ($node instanceof DOMElement && $node->localName === 'p'
+                && ! $this->isBlankParagraph($node)) {
+                $this->trimLeadingParagraphWhitespace($node);
+                $node->setAttribute(
+                    'style',
+                    'margin:0;text-indent:0;text-align:left;line-height:1.15;white-space:normal'
+                );
+                $signatureParagraphs[] = $node;
+            }
+            $content->removeChild($node);
+            $node = $next;
+        }
+
+        if ($signatureParagraphs === []) {
+            throw new RuntimeException('Blok tanda tangan SPPD tidak ditemukan.');
+        }
+        foreach ($signatureParagraphs as $index => $paragraph) {
+            $normalized = $this->normalizeLetterheadText($paragraph->textContent);
+            if (str_contains(strtoupper($normalized), 'CORETYANGTIDAKPERLU')) {
+                $signatureSpacer->appendChild($paragraph);
+            } elseif (str_contains($normalized, 'DADANHERMAWAN')) {
+                $paragraph->setAttribute(
+                    'style',
+                    'margin:0;text-indent:0;text-align:left;line-height:1.15;white-space:nowrap;font-weight:bold'
+                );
+                $signatureCell->appendChild($paragraph);
+            } else {
+                $signatureCell->appendChild($paragraph);
+            }
+            if (str_contains(strtoupper($normalized), 'KEPALASEKOLAH')
+                && isset($signatureParagraphs[$index + 1])
+                && str_contains(
+                    $this->normalizeLetterheadText($signatureParagraphs[$index + 1]->textContent),
+                    'DADANHERMAWAN'
+                )) {
+                $signatureGap = $document->createElement('p');
+                $signatureGap->setAttribute('style', 'height:12mm;margin:0;line-height:12mm');
+                $signatureCell->appendChild($signatureGap);
+            }
+        }
+        $content->insertBefore($signature, $continuationTable);
+
+        $pageBreak = $document->createElement('p');
+        $pageBreak->setAttribute('data-page-break-after', 'true');
+        $pageBreak->setAttribute(
+            'style',
+            'page-break-after:always;break-after:page;height:0;margin:0;line-height:0'
+        );
+        $content->insertBefore($pageBreak, $continuationTable);
+
+        foreach ([$primaryTable, $continuationTable, $signature] as $table) {
+            $tableStyle = trim($table->getAttribute('style'), " \t\n\r\0\x0B;");
+            $tableStyle = preg_replace('/(?:^|;)\s*width\s*:[^;]*/i', '', $tableStyle) ?? $tableStyle;
+            $tableStyle = trim($tableStyle, " \t\n\r\0\x0B;");
+            $table->setAttribute(
+                'style',
+                ($tableStyle === '' ? '' : $tableStyle.';').'width:100%;table-layout:fixed'
+            );
+        }
+    }
+
+    private function alignSppdFollowerRows(DOMElement $table): void
+    {
+        foreach ($table->getElementsByTagName('tr') as $row) {
+            $cells = [];
+            foreach ($row->childNodes as $child) {
+                if ($child instanceof DOMElement && in_array($child->localName, ['td', 'th'], true)) {
+                    $cells[] = $child;
+                }
+            }
+
+            if (count($cells) !== 4 || $this->normalizeLetterheadText($cells[0]->textContent) !== '') {
+                continue;
+            }
+
+            $labels = [];
+            foreach ($cells[1]->getElementsByTagName('p') as $paragraph) {
+                if ($paragraph instanceof DOMElement && ! $this->isBlankParagraph($paragraph)) {
+                    $labels[] = $paragraph;
+                }
+            }
+            if (count($labels) !== 4
+                || array_map(
+                    fn (DOMElement $paragraph): string => preg_replace(
+                        '/[\s\x{00A0}]+/u',
+                        '',
+                        $paragraph->textContent
+                    ) ?? '',
+                    $labels
+                ) !== ['1.', '2.', '3.', '4.']) {
+                continue;
+            }
+
+            foreach ($labels as $label) {
+                $this->trimLeadingParagraphWhitespace($label);
+                $this->prependParagraphText($label, "\u{00A0}\u{00A0}");
+            }
+
+            foreach ($cells[1]->getElementsByTagName('p') as $paragraph) {
+                if ($paragraph instanceof DOMElement && $this->isBlankParagraph($paragraph)) {
+                    $paragraph->parentNode?->removeChild($paragraph);
+                }
+            }
+
+            foreach ([$cells[0], $cells[2], $cells[3]] as $cell) {
+                while ($cell->firstChild !== null) {
+                    $cell->removeChild($cell->firstChild);
+                }
+
+                foreach ($labels as $label) {
+                    $blankParagraph = $label->cloneNode(true);
+                    $this->replaceParagraphTextWithSpace($blankParagraph);
+                    $cell->appendChild($blankParagraph);
+                }
+            }
+
+            return;
+        }
+    }
+
+    private function normalizeSppdContinuationGrid(DOMElement $table): void
+    {
+        $rowIndex = 0;
+        foreach ($table->getElementsByTagName('tr') as $row) {
+            $rowIndex++;
+            $signatureCell = null;
+            $schoolHead = null;
+            $signatoryName = null;
+
+            foreach ($row->getElementsByTagName('td') as $cell) {
+                $paragraphs = [];
+                foreach ($cell->getElementsByTagName('p') as $paragraph) {
+                    $paragraphs[] = $paragraph;
+                }
+
+                foreach ($paragraphs as $paragraph) {
+                    if ($this->isBlankParagraph($paragraph)) {
+                        $paragraph->parentNode?->removeChild($paragraph);
+
+                        continue;
+                    }
+
+                    $normalized = $this->normalizeLetterheadText($paragraph->textContent);
+                    $normalizedUpper = strtoupper($normalized);
+                    $isSignature = $rowIndex === 5 && (
+                        str_contains($normalizedUpper, 'KEPALASEKOLAH')
+                        || str_contains($normalizedUpper, 'DADANHERMAWAN')
+                        || str_contains($normalizedUpper, 'NIP.197701142014101003')
+                    );
+                    $paragraph->setAttribute(
+                        'style',
+                        'margin:'.($rowIndex === 5 && str_contains($normalizedUpper, 'KEPALASEKOLAH') ? '16pt 0 0' : '0')
+                        .';text-indent:0;text-align:'.($isSignature ? 'center' : 'left').';line-height:1.15'
+                    );
+
+                    if ($rowIndex === 5 && str_contains($normalizedUpper, 'KEPALASEKOLAH')) {
+                        $signatureCell = $cell;
+                        $schoolHead = $paragraph;
+                    } elseif ($rowIndex === 5 && str_contains($normalizedUpper, 'DADANHERMAWAN')) {
+                        $signatureCell = $cell;
+                        $signatoryName = $paragraph;
+                    }
+                }
+
+                $children = [];
+                foreach ($cell->childNodes as $child) {
+                    $children[] = $child;
+                }
+                foreach ($children as $child) {
+                    if ($child instanceof \DOMText
+                        && trim(str_replace("\u{00A0}", ' ', $child->textContent)) === '') {
+                        $cell->removeChild($child);
+                    }
+                }
+            }
+
+            if ($schoolHead === null || $signatoryName === null || $signatureCell === null) {
+                continue;
+            }
+
+            $signatureGap = $table->ownerDocument->createElement('p');
+            $signatureGap->setAttribute(
+                'style',
+                'margin-top:33pt;text-align:center;line-height:0'
+            );
+            $signatureCell->insertBefore($signatureGap, $signatoryName);
+        }
+    }
+
+    private function prependParagraphText(DOMNode $paragraph, string $prefix): void
+    {
+        $firstTextNode = null;
+        $walk = function (DOMNode $node) use (&$walk, &$firstTextNode): void {
+            if ($node instanceof \DOMText) {
+                $firstTextNode = $node;
+
+                return;
+            }
+
+            foreach ($node->childNodes as $child) {
+                $walk($child);
+                if ($firstTextNode !== null) {
+                    return;
+                }
+            }
+        };
+        $walk($paragraph);
+
+        if ($firstTextNode instanceof \DOMText) {
+            $firstTextNode->textContent = $prefix.$firstTextNode->textContent;
+        } else {
+            $paragraph->appendChild($paragraph->ownerDocument->createTextNode($prefix));
+        }
+    }
+
+    private function replaceParagraphTextWithSpace(DOMNode $paragraph): void
+    {
+        $firstTextNode = null;
+        $textNodes = [];
+        $walk = function (DOMNode $node) use (&$walk, &$firstTextNode, &$textNodes): void {
+            if ($node instanceof \DOMText) {
+                $firstTextNode ??= $node;
+                $textNodes[] = $node;
+
+                return;
+            }
+
+            foreach ($node->childNodes as $child) {
+                $walk($child);
+            }
+        };
+        $walk($paragraph);
+
+        if ($firstTextNode === null) {
+            $paragraph->appendChild($paragraph->ownerDocument->createTextNode("\u{00A0}"));
+
+            return;
+        }
+
+        foreach ($textNodes as $textNode) {
+            $textNode->textContent = '';
+        }
+        $firstTextNode->textContent = "\u{00A0}";
+    }
+
+    private function trimLeadingParagraphWhitespace(DOMNode $node): void
+    {
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof \DOMText) {
+                $child->textContent = preg_replace('/^[\s\x{00A0}]+/u', '', $child->textContent) ?? $child->textContent;
+                if ($child->textContent !== '') {
+                    return;
+                }
+
+                continue;
+            }
+
+            $this->trimLeadingParagraphWhitespace($child);
+            if (trim($child->textContent) !== '') {
+                return;
+            }
         }
     }
 
@@ -1203,7 +2183,6 @@ class OutgoingLetterMasterTemplateService
                     throw new RuntimeException('Ukuran grid tabel master SPPD tidak valid.');
                 }
 
-                $widthMm = (float) $tableWidth->getAttributeNS($wordNamespace, 'w') * 25.4 / 1440;
                 $columnWidths = [];
                 foreach ($grid->getElementsByTagNameNS($wordNamespace, 'gridCol') as $gridColumn) {
                     if (! $gridColumn instanceof DOMElement
@@ -1216,6 +2195,11 @@ class OutgoingLetterMasterTemplateService
                 if ($columnWidths === []) {
                     throw new RuntimeException('Grid kolom tabel master SPPD kosong.');
                 }
+                $totalColumnWidth = array_sum($columnWidths);
+                $columnPercentages = array_map(
+                    static fn (float $width): float => $width / $totalColumnWidth * 100,
+                    $columnWidths
+                );
 
                 $style = trim($renderedTable->getAttribute('style'));
                 $style = preg_replace(
@@ -1225,12 +2209,15 @@ class OutgoingLetterMasterTemplateService
                 ) ?? $style;
                 $style = trim($style, " \t\n\r\0\x0B;");
                 $renderedTable->setAttribute(
-                    'style',
-                    ($style === '' ? '' : $style.';').sprintf(
-                        'width:%.3fmm;table-layout:fixed;border-collapse:collapse',
-                        $widthMm
-                    )
+                    'class',
+                    $index === 0 ? 'sppd-primary-grid' : 'sppd-continuation-grid'
                 );
+                $renderedTable->setAttribute(
+                    'style',
+                    ($style === '' ? '' : $style.';')
+                        .'width:100%;table-layout:fixed;border-collapse:collapse'
+                );
+                $this->setTableColumnGroup($renderedTable, $columnPercentages);
 
                 foreach ($renderedTable->getElementsByTagName('tr') as $row) {
                     if (! $row instanceof DOMElement) {
@@ -1244,7 +2231,7 @@ class OutgoingLetterMasterTemplateService
                         }
 
                         $columnSpan = max(1, (int) $cell->getAttribute('colspan'));
-                        $spannedWidths = array_slice($columnWidths, $columnIndex, $columnSpan);
+                        $spannedWidths = array_slice($columnPercentages, $columnIndex, $columnSpan);
                         if (count($spannedWidths) !== $columnSpan) {
                             throw new RuntimeException('Rentang kolom tabel master SPPD tidak valid.');
                         }
@@ -1252,14 +2239,16 @@ class OutgoingLetterMasterTemplateService
                         $cellStyle = trim($cell->getAttribute('style'));
                         $cellStyle = preg_replace('/(?:^|;)\s*width\s*:[^;]*/i', '', $cellStyle) ?? $cellStyle;
                         $cellStyle = trim($cellStyle, " \t\n\r\0\x0B;");
+                        $cellWidth = sprintf('%.4f%%', array_sum($spannedWidths));
                         $cell->setAttribute(
                             'style',
                             ($cellStyle === '' ? '' : $cellStyle.';')
-                                .sprintf('width:%.3fmm', array_sum($spannedWidths))
+                                .'width:'.$cellWidth
                         );
                         $columnIndex += $columnSpan;
                     }
                 }
+
             }
         } finally {
             $zip->close();
@@ -1267,7 +2256,7 @@ class OutgoingLetterMasterTemplateService
     }
 
     /**
-     * @return array{html: string, text: string}
+     * @return array{html: string, text: string, logo_width_mm: float}
      */
     private function sppdBodyLetterhead(string $path): array
     {
@@ -1328,6 +2317,8 @@ class OutgoingLetterMasterTemplateService
             if ($image === '') {
                 throw new RuntimeException('Logo pada kop surat asli master SPPD tidak dapat dibaca.');
             }
+            $logoWidth = sprintf('%.3fmm', $this->packageImageDimensions($image)['width_mm']);
+            $textWidth = 'calc(100% - '.$logoWidth.')';
 
             $hasDoubleRule = false;
             foreach ($drawing->getElementsByTagNameNS($drawingNamespace, 'ln') as $line) {
@@ -1342,13 +2333,15 @@ class OutgoingLetterMasterTemplateService
 
             return [
                 'html' => '<table style="width:100%;border:0;border-collapse:collapse;table-layout:fixed;margin:0">'
+                    .'<colgroup><col style="width:'.$logoWidth.'" /><col style="width:'.$textWidth.'" /></colgroup>'
                     .'<tbody><tr>'
-                    .'<td style="width:80px;border:0;padding:0;vertical-align:middle">'.$image.'</td>'
-                    .'<td style="border:0;padding:0 0 0 8px;vertical-align:middle;text-align:center">'
+                    .'<td style="width:'.$logoWidth.';border:0;padding:0 6pt 4pt 0;vertical-align:top">'.$image.'</td>'
+                    .'<td style="width:'.$textWidth.';border:0;padding:0 0 0 8px;vertical-align:middle;text-align:center">'
                     .$paragraphs
                     .'</td></tr><tr><td colspan="2" style="height:3px;border-top:1px solid #000;'
                     .'border-bottom:2px solid #000;padding:0;line-height:0"></td></tr></tbody></table>',
                 'text' => $sourceText,
+                'logo_width_mm' => (float) str_replace('mm', '', $logoWidth),
             ];
         } finally {
             $zip->close();
@@ -1592,9 +2585,13 @@ class OutgoingLetterMasterTemplateService
         return preg_replace('/[\s\x{00A0}]+/u', '', $text) ?? '';
     }
 
-    public function isMasterDocument(?string $key): bool
-    {
-        return $key !== null && isset(self::FILES[$key]);
+    public function isMasterDocument(
+        ?string $key,
+        ?string $templatePath = null,
+        array $variantPaths = [],
+        ?string $variant = null
+    ): bool {
+        return $this->pathForTemplate($key, $templatePath, $variantPaths, $variant) !== null;
     }
 
     private function pageContent(DOMElement $body): ?DOMNode

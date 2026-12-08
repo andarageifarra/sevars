@@ -7,6 +7,8 @@ use App\Services\OutgoingLetterAttachmentService;
 use App\Services\OutgoingLetterWordDocumentService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
 use setasign\Fpdi\Fpdi;
 use Tests\TestCase;
 
@@ -17,13 +19,18 @@ class OutgoingLetterAttachmentTest extends TestCase
         Storage::fake('local');
         $wordPath = 'outgoing-letters/attachments/informasi.docx';
         $imagePath = 'outgoing-letters/attachments/logo.png';
+        $templatePath = 'templates/uploads/informasi.docx';
+        $word = new PhpWord;
+        $word->addSection()->addText('Isi sumber Word satu halaman.');
+        $templateFile = tempnam(sys_get_temp_dir(), 'attachment-template-');
+        $this->assertNotFalse($templateFile);
+        IOFactory::createWriter($word, 'Word2007')->save($templateFile);
+        Storage::disk('local')->put($templatePath, file_get_contents($templateFile));
         $wordLetter = new OutgoingLetter([
             'letter_number' => '421/12/SMK11/X/2026',
             'subject' => 'Lampiran',
-            'content' => 'Isi lampiran.',
-            'issued_at' => now(),
         ]);
-        $wordLetter->setRelation('signer', null);
+        $wordLetter->forceFill(['template_source_path' => $templatePath]);
         Storage::disk('local')->put($wordPath, app(OutgoingLetterWordDocumentService::class)->generate($wordLetter));
         Storage::disk('local')->put($imagePath, file_get_contents(public_path('logo_11.png')));
 
@@ -51,6 +58,7 @@ class OutgoingLetterAttachmentTest extends TestCase
             $pageCount = $reader->setSourceFile($path);
         } finally {
             unlink($path);
+            unlink($templateFile);
         }
 
         $this->assertSame(3, $pageCount);

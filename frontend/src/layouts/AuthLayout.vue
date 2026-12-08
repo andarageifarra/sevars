@@ -30,7 +30,7 @@ defineProps({
 </template>
 
 <style scoped>
-.sev-auth { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(28rem, 0.92fr); height: 100vh; height: 100svh; overflow: hidden; background: var(--surface); }
+.sev-auth { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(28rem, 0.92fr); height: 100vh; height: 100svh; overflow: hidden; background: var(--surface) url('/blue-cat-pattern.png') 0 0 / 1100px 900px repeat; }
 .sev-auth__photo-panel { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--primary-soft); }
 .sev-auth__photo-panel img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .sev-auth__photo-panel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(12 33 61 / 0.08) 22%, rgb(12 33 61 / 0.82) 100%); pointer-events: none; }
@@ -47,7 +47,7 @@ defineProps({
   padding: clamp(1.5rem, 5vh, 3rem) clamp(2rem, 6vw, 6rem);
   min-width: 0;
   min-height: 0;
-  background: var(--surface);
+  background: var(--surface) url('/blue-cat-pattern.png') 0 0 / 1100px 900px repeat;
 }
 .sev-auth__form-wrap { width: min(100%, 27rem); }
 .sev-auth__brand { display: inline-flex; align-items: center; text-decoration: none; }

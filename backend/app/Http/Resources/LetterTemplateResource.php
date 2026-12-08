@@ -24,14 +24,21 @@ class LetterTemplateResource extends JsonResource
             'name' => $this->name,
             'category' => $this->category,
             'type' => $this->type,
-            'body' => $this->body,
-            'placeholders' => $this->placeholders ?? [],
+            'placeholders' => str_starts_with(
+                (string) ($metadata['word_template_path'] ?? ''),
+                'templates/uploads/'
+            ) ? ($this->placeholders ?? []) : [],
+            'is_uploaded_docx' => str_starts_with(
+                (string) ($metadata['word_template_path'] ?? ''),
+                'templates/uploads/'
+            ),
             'status' => $this->status,
             'metadata' => $this->metadata,
             'document_variants' => app(OutgoingLetterMasterTemplateService::class)
                 ->documentVariantsForTemplate(
                     $metadata['official_template_key'] ?? null,
-                    $metadata['word_template_path'] ?? null
+                    $metadata['word_template_path'] ?? null,
+                    $metadata['word_template_variant_paths'] ?? []
                 ),
             'creator' => $this->whenLoaded('creator', fn () => [
                 'id' => $this->creator->id,

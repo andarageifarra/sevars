@@ -149,6 +149,10 @@ class ApprovalTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.status', OutgoingLetter::STATUS_APPROVED)
             ->assertJsonPath('data.signature_type', 'wet');
+        $this->postJson("/api/v1/outgoing-letters/{$letter->id}/tte", [
+            'password' => 'password',
+            'signature_type' => 'wet',
+        ])->assertForbidden();
 
         $this->assertDatabaseMissing('qr_verifications', ['outgoing_letter_id' => $letter->id]);
 

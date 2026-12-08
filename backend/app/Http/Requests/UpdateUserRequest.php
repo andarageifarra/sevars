@@ -4,7 +4,9 @@ namespace App\Http\Requests;
 
 use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateUserRequest extends FormRequest
 {
@@ -43,7 +45,27 @@ class UpdateUserRequest extends FormRequest
             $rules['status'] = ['sometimes', 'string', Rule::in(User::allowedStatuses())];
         }
 
+        if ($targetId !== null && $targetId === $this->user()?->id) {
+            $rules['current_password'] = ['required_with:password', 'string'];
+        }
+
         return $rules;
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $target = $this->route('user');
+            if (! $this->has('password')
+                || ! $target instanceof User
+                || $target->id !== $this->user()?->id
+                || ! $this->filled('current_password')
+                || Hash::check((string) $this->input('current_password'), $this->user()->password)) {
+                return;
+            }
+
+            $validator->errors()->add('current_password', 'Kata sandi saat ini tidak sesuai.');
+        });
     }
 
     /**

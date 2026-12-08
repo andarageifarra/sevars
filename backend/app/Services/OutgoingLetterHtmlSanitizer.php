@@ -13,9 +13,23 @@ class OutgoingLetterHtmlSanitizer
      * @var list<string>
      */
     private const ALLOWED_ELEMENTS = [
-        'a', 'b', 'blockquote', 'br', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+        'a', 'b', 'blockquote', 'br', 'col', 'colgroup', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'hr', 'i', 'img', 'li', 'mark', 'ol', 'p', 's', 'span', 'strong', 'sub', 'sup',
         'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    private const ALLOWED_CLASSES = [
+        'master-letterhead',
+        'sppd-letterhead',
+        'outgoing-letter-fields',
+        'sppd-metadata-grid',
+        'sppd-primary-grid',
+        'sppd-signature-block',
+        'sppd-continuation-grid',
+        'sppd-travel-page',
     ];
 
     /**
@@ -31,21 +45,31 @@ class OutgoingLetterHtmlSanitizer
         'border-style',
         'border-top',
         'border-width',
+        'border-collapse',
+        'box-sizing',
+        'break-after',
         'break-before',
         'color',
+        'display',
+        'flex',
         'font-family',
         'font-size',
         'font-style',
         'font-weight',
         'height',
+        'left',
         'letter-spacing',
         'line-height',
+        'list-style-type',
         'margin',
         'margin-bottom',
         'margin-left',
         'margin-right',
         'margin-top',
+        'max-width',
         'min-width',
+        'overflow',
+        'overflow-wrap',
         'padding',
         'padding-bottom',
         'padding-left',
@@ -53,12 +77,16 @@ class OutgoingLetterHtmlSanitizer
         'padding-top',
         'page-break-after',
         'page-break-before',
+        'position',
+        'table-layout',
         'text-align',
         'text-decoration',
         'text-indent',
+        'top',
         'vertical-align',
         'white-space',
         'width',
+        'word-break',
     ];
 
     public function sanitize(string $html): string
@@ -163,7 +191,25 @@ class OutgoingLetterHtmlSanitizer
                 continue;
             }
 
-            if ($name === 'data-page-break' && $element->tagName === 'div' && $attribute->value === 'true') {
+            if ($name === 'class') {
+                $allowedClasses = array_values(array_filter(
+                    preg_split('/\s+/', trim($attribute->value)) ?: [],
+                    static fn (string $className): bool => in_array($className, self::ALLOWED_CLASSES, true)
+                ));
+                if ($allowedClasses !== []) {
+                    $element->setAttribute('class', implode(' ', $allowedClasses));
+                } else {
+                    $element->removeAttributeNode($attribute);
+                }
+
+                continue;
+            }
+
+            if ($name === 'data-page-break' && in_array($element->tagName, ['div', 'p'], true) && $attribute->value === 'true') {
+                continue;
+            }
+
+            if ($name === 'data-page-break-after' && in_array($element->tagName, ['div', 'p'], true) && $attribute->value === 'true') {
                 continue;
             }
 
@@ -185,6 +231,9 @@ class OutgoingLetterHtmlSanitizer
                 || $value === ''
                 || preg_match('/(?:url|expression|javascript|behavior|@import)/i', $value) === 1
                 || preg_match('/^[\w\s.,#%()\'"\/+\-]+$/', $value) !== 1) {
+                continue;
+            }
+            if ($property === 'position' && ! in_array(strtolower($value), ['relative', 'absolute', 'static'], true)) {
                 continue;
             }
             $safeStyles[] = $property.': '.$value;

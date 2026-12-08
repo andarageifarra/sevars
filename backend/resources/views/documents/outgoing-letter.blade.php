@@ -3,6 +3,8 @@
 <head>
   @php($isSppd = $letter->template_key === 'surat-perjalanan-dinas')
   @php($isDocumentHtml = preg_match('/<\s*(?:p|br|div|table|ol|ul|h[1-6])\b/i', (string) $letter->content) === 1)
+  @php($hasInlineLetterhead = $isDocumentHtml && preg_match('/\bclass\s*=\s*["\'][^"\']*\b(?:master-letterhead|sppd-letterhead)\b/i', (string) $letter->content) === 1)
+  @php($hasInlineSignature = $isDocumentHtml && ($letter->template_key !== null || $letter->template_source_path !== null || preg_match('/\bclass\s*=\s*["\'][^"\']*\bsppd-signature-block\b/i', (string) $letter->content) === 1 || preg_match('/(?:Hormat kami,|Pejabat yang berwenang)/iu', (string) $letter->content) === 1))
   @php($sppd = $letter->placeholder_values ?? [])
   @php($masterHeaderHtml = $masterHeaderHtml ?? '')
   <meta charset="utf-8">
@@ -29,8 +31,10 @@
     .letter-content { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .letter-document-content { white-space: normal; }
     .master-document-header { margin-bottom: 1mm; }
-    .letter-document-content table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .letter-document-content td, .letter-document-content th { border: 1px solid #17212b; padding: 3px 5px; vertical-align: middle; }
+    .letter-document-content table { width: 100%; border-collapse: collapse; }
+    .letter-document-content td, .letter-document-content th { padding: 3px 5px; vertical-align: middle; }
+    .letter-document-content table:not(.master-letterhead):not(.sppd-letterhead):not(.outgoing-letter-fields):not(.sppd-signature-block):not([border="0"]):not([style*="border:0"]):not([style*="border: 0"]):not([style*="border:none"]):not([style*="border: none"]):not([style*="border-style:none"]):not([style*="border-style: none"]) td:not([border="0"]):not([style*="border:0"]):not([style*="border: 0"]):not([style*="border:none"]):not([style*="border: none"]):not([style*="border-style:none"]):not([style*="border-style: none"]),
+    .letter-document-content table:not(.master-letterhead):not(.sppd-letterhead):not(.outgoing-letter-fields):not(.sppd-signature-block):not([border="0"]):not([style*="border:0"]):not([style*="border: 0"]):not([style*="border:none"]):not([style*="border: none"]):not([style*="border-style:none"]):not([style*="border-style: none"]) th:not([border="0"]):not([style*="border:0"]):not([style*="border: 0"]):not([style*="border:none"]):not([style*="border: none"]):not([style*="border-style:none"]):not([style*="border-style: none"]) { border: 1px solid #17212b; }
     .recipient { margin: 0 0 10px; text-align: {{ $letter->recipient_alignment === 'right' ? 'right' : 'left' }}; }
     .signature { width: 58%; margin: 30px 0 0 auto; border-collapse: collapse; table-layout: fixed; page-break-inside: avoid; }
     .signature td { padding: 0; vertical-align: middle; }
@@ -88,7 +92,7 @@
     </table>
     <div class="rule"></div>
   @endunless
-  @if ($isDocumentHtml && $masterHeaderHtml !== '')
+  @if ($isDocumentHtml && $masterHeaderHtml !== '' && ! $hasInlineLetterhead)
     <div class="master-document-header">{!! $masterHeaderHtml !!}</div>
   @endif
   @if ($isSppd && ! $isDocumentHtml)
@@ -138,6 +142,7 @@
     @endif
   @endif
 
+  @unless ($hasInlineSignature)
   <table class="signature {{ $isSppd ? 'sppd-signature' : '' }}">
     <tr>
       <td colspan="2" class="signature-main">
@@ -170,7 +175,8 @@
       <td colspan="2"><p class="verify-note">{{ $isSppd ? 'Dokumen diterbitkan melalui SEVARS. Data pejabat mengikuti akun penandatangan yang tercatat.' : 'Surat disahkan secara elektronik melalui SEVARS. Pindai QR untuk memverifikasi penandatangan dan penerbitan.' }}</p></td>
     </tr>
   </table>
-  @if ($isSppd)
+  @endunless
+  @if ($isSppd && ! $isDocumentHtml)
     <div class="sppd-travel-page">
       <h2 class="sppd-travel-title">LEMBAR PERJALANAN DINAS</h2>
       <table class="sppd-travel">

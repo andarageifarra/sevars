@@ -179,4 +179,30 @@ class HardeningTest extends TestCase
         ])->assertNotFound();
         $this->assertSame(0, Signature::where('outgoing_letter_id', $letter->id)->count());
     }
+
+    public function test_outgoing_spreadsheet_export_treats_formula_like_values_as_text(): void
+    {
+        OutgoingLetter::factory()->create([
+            'created_by' => $this->staf->id,
+            'subject' => '=HYPERLINK("https://example.invalid","click")',
+        ]);
+        Sanctum::actingAs($this->staf);
+
+        $response = $this->get('/api/v1/exports/outgoing-letters')->assertOk();
+        $path = tempnam(sys_get_temp_dir(), 'sevars-export-test-');
+        $this->assertNotFalse($path);
+        file_put_contents($path, $response->streamedContent());
+
+        $zip = new \ZipArchive;
+        try {
+            $this->assertTrue($zip->open($path));
+            $sharedStrings = (string) $zip->getFromName('xl/sharedStrings.xml');
+            $worksheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+            $this->assertStringContainsString("'=HYPERLINK", $sharedStrings);
+            $this->assertDoesNotMatchRegularExpression('/<f\b/i', $worksheet);
+        } finally {
+            $zip->close();
+            unlink($path);
+        }
+    }
 }

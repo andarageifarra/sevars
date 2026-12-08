@@ -29,13 +29,6 @@ Route::prefix('v1')->group(function () {
         ]);
     });
 
-    Route::get('/profile-photos/{filename}', [UserController::class, 'profilePhoto'])
-        ->where('filename', '[A-Za-z0-9][A-Za-z0-9._-]*')
-        ->name('api.profile-photos.show');
-    Route::get('/signature-images/{filename}', [UserController::class, 'signatureImage'])
-        ->where('filename', '[A-Za-z0-9][A-Za-z0-9._-]*')
-        ->name('api.signature-images.show');
-
     // Public authentication.
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
@@ -44,6 +37,12 @@ Route::prefix('v1')->group(function () {
     // (admins any account, users their own) inside the controller.
     // EnsureActive blocks suspended/pending/rejected tokens on every request.
     Route::middleware(['auth:sanctum', 'active', 'throttle:120,1'])->group(function () {
+        Route::get('/profile-photos/{filename}', [UserController::class, 'profilePhoto'])
+            ->where('filename', '[A-Za-z0-9][A-Za-z0-9._-]*')
+            ->name('api.profile-photos.show');
+        Route::get('/signature-images/{filename}', [UserController::class, 'signatureImage'])
+            ->where('filename', '[A-Za-z0-9][A-Za-z0-9._-]*')
+            ->name('api.signature-images.show');
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::post('/logout-all', [AuthController::class, 'logoutAll']);

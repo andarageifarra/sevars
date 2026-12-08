@@ -26,8 +26,8 @@ class ArchiveService
         $archive = new Archive(['notes' => $meta['notes'] ?? null]);
         $archive->archivable()->associate($letter);
         $archive->forceFill([
-            'category_id' => $meta['category_id'] ?? null,
-            'classification_code_id' => $meta['classification_code_id'] ?? null,
+            'category_id' => $meta['category_id'] ?? $letter->category_id ?? null,
+            'classification_code_id' => $meta['classification_code_id'] ?? $letter->classification_code_id ?? null,
             'retention_id' => $retention?->id,
             'retention_active_years' => $retention?->active_years,
             'retention_inactive_years' => $retention?->inactive_years,

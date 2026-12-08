@@ -61,6 +61,7 @@ class OutgoingLetter extends Model
         'registration_number',
         'agenda_sequence',
         'agenda_year',
+        'category_id',
         'classification_code_id',
         'classification_code_snapshot',
         'security_classification',
@@ -110,6 +111,14 @@ class OutgoingLetter extends Model
     public function classificationCode(): BelongsTo
     {
         return $this->belongsTo(ClassificationCode::class);
+    }
+
+    /**
+     * @return BelongsTo<Category, $this>
+     */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class);
     }
 
     /**

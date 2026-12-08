@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getDisposition } from '@/api/letters'
 import { toApiError } from '@/api/client'
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from '@/api/notifications'
+import AuthenticatedImage from '@/components/AuthenticatedImage.vue'
 import AppDropdown from '@/components/AppDropdown.vue'
 import BrandMark from '@/components/BrandMark.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -48,7 +49,7 @@ async function loadNotifications() {
 
   notificationsLoading.value = true
   notificationsError.value = ''
-  notificationsRequest = listNotifications({ per_page: 8 })
+  notificationsRequest = listNotifications({ per_page: 8 }, { skipGlobalLoading: true })
 
   try {
     const { data } = await notificationsRequest
@@ -181,7 +182,7 @@ onUnmounted(() => {
             aria-haspopup="menu"
             @click="toggle"
           >
-            <img v-if="auth.user?.profile_photo_url" :src="auth.user.profile_photo_url" alt="" class="sev-avatar sev-avatar--photo" @error="$event.currentTarget.remove()" />
+            <AuthenticatedImage v-if="auth.user?.profile_photo_url" :src="auth.user.profile_photo_url" alt="" class="sev-avatar sev-avatar--photo" />
             <span v-else class="sev-avatar" aria-hidden="true">{{ initials }}</span>
             <span class="sev-user-btn__text">
               <strong>{{ auth.user?.name ?? 'Memuat…' }}</strong>
