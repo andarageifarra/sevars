@@ -36,10 +36,10 @@ const letterNatureFilter = ref('')
 const confirmDelete = ref({ open: false, target: null, loading: false })
 
 const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '' || letterNatureFilter.value !== '')
-const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat yang sesuai' : 'Belum ada surat masuk'))
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat masuk yang sesuai' : 'Belum ada surat masuk'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil. Ubah filter.'
+    ? 'Ubah pencarian atau filter untuk melihat surat masuk lain.'
     : 'Belum ada surat masuk yang dicatat.'
 ))
 

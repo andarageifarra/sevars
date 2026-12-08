@@ -158,7 +158,7 @@ async function fetchLetter() {
     }
   } catch (error) {
     loadError.value = toApiError(error).message
-    if (toApiError(error).status === 404) loadError.value = 'Data tidak ditemukan. Periksa kembali alamat.'
+    if (toApiError(error).status === 404) loadError.value = 'Surat keluar ini tidak ditemukan. Periksa kembali tautannya.'
   } finally {
     loading.value = false
   }
@@ -480,7 +480,7 @@ watch(
 
       <div class="ws-cols">
         <!-- Document pane -->
-        <article class="ws-paper sev-doc-frame" :aria-label="isFinal ? 'Dokumen final surat keluar' : 'Naskah surat'">
+        <article class="ws-paper sev-doc-frame">
           <div class="sev-doc-frame__head">
             <span class="ws-file-kicker">{{ isFinal ? 'Dokumen resmi · salinan terbit' : 'Naskah surat' }}</span>
             <AppButton v-if="isFinal" variant="ghost" size="sm" @click="downloadFinalDocument">
@@ -660,7 +660,7 @@ watch(
                     {{ qr.data.is_active ? 'Aktif dan dapat diverifikasi' : 'Belum aktif' }}
                   </StatusBadge>
                   <p v-if="!qr.data.is_active" class="sev-caption">
-                    QR belum dapat digunakan untuk verifikasi.
+                    QR ini belum aktif. Hubungi administrator untuk memeriksa status surat.
                   </p>
                   <div class="ws-qr__actions">
                     <AppButton variant="secondary" size="sm" @click="copyCode">

@@ -34,7 +34,7 @@ async function fetchArchive() {
     await loadArchivedDocument()
   } catch (error) {
     const apiError = toApiError(error)
-    loadError.value = apiError.status === 404 ? 'Data tidak ditemukan. Periksa kembali alamat.' : apiError.message
+    loadError.value = apiError.status === 404 ? 'Arsip ini tidak ditemukan. Periksa kembali tautannya.' : apiError.message
   } finally {
     loading.value = false
   }

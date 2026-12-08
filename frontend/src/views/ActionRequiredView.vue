@@ -97,7 +97,7 @@ onMounted(loadActions)
           : 'Draf atau revisi surat keluar dan disposisi yang ditugaskan kepada Anda.'"
     />
 
-    <div v-if="loading" class="sev-loading">Memuat daftar tindakan...</div>
+    <div v-if="loading" class="sev-loading" role="status" aria-label="Memuat daftar tindakan" />
     <EmptyState v-else-if="error" title="Gagal memuat tindakan" :description="error">
       <template #action><AppButton variant="primary" @click="loadActions">Coba lagi</AppButton></template>
     </EmptyState>
@@ -122,7 +122,7 @@ onMounted(loadActions)
             <StatusBadge :tone="OUTGOING_STATUS[item.status]?.tone ?? 'neutral'">
               {{ OUTGOING_STATUS[item.status]?.label ?? item.status }}
             </StatusBadge>
-            <AppButton variant="ghost" size="sm" :to="`/app/surat-keluar/${item.id}`">Buka surat</AppButton>
+            <AppButton variant="ghost" size="sm" :to="`/app/surat-keluar/${item.id}`">Buka surat keluar</AppButton>
           </li>
         </ul>
       </section>
@@ -154,7 +154,7 @@ onMounted(loadActions)
             <StatusBadge :tone="item.status === 'pending' ? 'warning' : 'info'">
               {{ item.status === 'pending' ? 'Menunggu' : 'Sedang diproses' }}
             </StatusBadge>
-            <AppButton variant="ghost" size="sm" :to="`/app/surat-masuk/${item.incoming_letter_id}`">Buka surat</AppButton>
+            <AppButton variant="ghost" size="sm" :to="`/app/surat-masuk/${item.incoming_letter_id}`">Buka surat masuk</AppButton>
           </li>
         </ul>
       </section>

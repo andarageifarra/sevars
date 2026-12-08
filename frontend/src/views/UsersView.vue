@@ -57,7 +57,7 @@ const isFiltering = computed(() => search.value.trim() !== '' || status.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada pengguna yang sesuai' : 'Belum ada pengguna'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil. Ubah filter.'
+    ? 'Ubah kata pencarian atau filter untuk menemukan pengguna yang dicari.'
     : 'Belum ada pengguna yang terdaftar.'
 ))
 

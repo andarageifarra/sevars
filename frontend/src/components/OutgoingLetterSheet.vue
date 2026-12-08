@@ -90,7 +90,7 @@ const sppdRows = computed(() => [
       <div class="letter-preview__rule" aria-hidden="true" />
       <template v-if="isSppd">
         <h3 class="letter-preview__sppd-title">SURAT PERJALANAN DINAS (SPD)</h3>
-        <p class="letter-preview__sppd-number">Nomor: {{ letterNumber || 'Belum ditetapkan' }}</p>
+        <p class="letter-preview__sppd-number">Nomor: {{ letterNumber || '—' }}</p>
         <table class="letter-preview__sppd-table">
           <tbody>
             <tr v-for="row in sppdRows" :key="row[0]">
@@ -100,14 +100,14 @@ const sppdRows = computed(() => [
             </tr>
           </tbody>
         </table>
-        <p class="letter-preview__sppd-issued">Dikeluarkan di: Kota Bandung<br />Tanggal: {{ displayDate || 'Belum ditetapkan' }}</p>
+        <p class="letter-preview__sppd-issued">Dikeluarkan di: Kota Bandung<br />Tanggal: {{ displayDate || '—' }}</p>
       </template>
       <template v-else>
       <p v-if="displayDate" class="letter-preview__date">{{ displayDate }}</p>
       <dl class="letter-preview__meta">
         <div>
           <dt>Nomor</dt>
-          <dd>{{ letterNumber || 'Belum ditetapkan' }}</dd>
+          <dd>{{ letterNumber || '—' }}</dd>
         </div>
         <div>
           <dt>Lampiran</dt>

@@ -13,15 +13,18 @@ class UserSeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_seeder_uses_role_based_gmail_accounts_and_replaces_legacy_seed_addresses(): void
+    public function test_seeder_migrates_existing_accounts_to_role_emails_without_replacing_rows(): void
     {
         $this->seed(RoleSeeder::class);
         $stafRoleId = Role::where('slug', Role::STAF_TU)->value('id');
         $adminRoleId = Role::where('slug', Role::ADMIN)->value('id');
 
         User::factory()->create(['email' => 'admin@sevars.local', 'role_id' => $adminRoleId]);
-        User::factory()->create(['email' => 'hata@sevars.local', 'role_id' => $stafRoleId]);
-        User::factory()->create(['email' => 'eka@sevars.local']);
+        $hata = User::factory()->create(['email' => 'hata@sevars.local', 'role_id' => $stafRoleId]);
+        $dadan = User::factory()->create(['email' => 'eka@sevars.local', 'nip' => '197704102011011001']);
+        $kiki = User::factory()->create(['email' => 'kikisaputra@gmail.com']);
+        $retna = User::factory()->create(['email' => 'retna.tu@example.local']);
+        $toni = User::factory()->create(['email' => 'tonikusmana@gmail.com']);
         User::factory()->create([
             'email' => 'pending.staf@sevars.local',
             'name' => 'Pending Staf (Seed)',
@@ -35,28 +38,58 @@ class UserSeederTest extends TestCase
             'role_id' => $adminRoleId,
         ]);
         $this->assertDatabaseHas('users', [
-            'email' => 'hata@gmail.com',
+            'id' => $hata->id,
+            'email' => 'hata.katu@gmail.com',
+            'name' => 'Hata, S.Kom',
+            'nip' => '197507212014101003',
             'role_id' => Role::where('slug', Role::KEPALA_TU)->value('id'),
         ]);
         $this->assertDatabaseHas('users', [
-            'email' => 'ekarachman@gmail.com',
+            'id' => $dadan->id,
+            'email' => 'dadan.kepsek@gmail.com',
+            'name' => 'Dadan Hermawan, S.Pd., M.T',
+            'nip' => null,
             'role_id' => Role::where('slug', Role::KEPALA_SEKOLAH)->value('id'),
         ]);
 
         foreach ([
-            'kikisaputra@gmail.com',
-            'retnameika@gmail.com',
-            'tonikusmana@gmail.com',
-        ] as $email) {
+            [
+                'user' => $kiki,
+                'email' => 'kiki.tu@gmail.com',
+                'name' => 'Kiki Saputra',
+                'nip' => '197911102014111001',
+            ],
+            [
+                'user' => $retna,
+                'email' => 'retna.tu@gmail.com',
+                'name' => 'Retna Meika Kadarsari',
+                'nip' => '197905222014082002',
+            ],
+            [
+                'user' => $toni,
+                'email' => 'toni.tu@gmail.com',
+                'name' => 'Toni Kusmana',
+                'nip' => '198005092014081001',
+            ],
+        ] as $account) {
             $this->assertDatabaseHas('users', [
-                'email' => $email,
+                'id' => $account['user']->id,
+                'email' => $account['email'],
+                'name' => $account['name'],
+                'nip' => $account['nip'],
                 'role_id' => $stafRoleId,
             ]);
         }
 
         $this->assertDatabaseMissing('users', ['email' => 'admin@sevars.local']);
+        $this->assertDatabaseMissing('users', ['email' => 'hata@gmail.com']);
         $this->assertDatabaseMissing('users', ['email' => 'hata@sevars.local']);
+        $this->assertDatabaseMissing('users', ['email' => 'ekarachman@gmail.com']);
         $this->assertDatabaseMissing('users', ['email' => 'eka@sevars.local']);
+        $this->assertDatabaseMissing('users', ['email' => 'kikisaputra@gmail.com']);
+        $this->assertDatabaseMissing('users', ['email' => 'retna.tu@example.local']);
+        $this->assertDatabaseMissing('users', ['email' => 'retnameika@gmail.com']);
+        $this->assertDatabaseMissing('users', ['email' => 'tonikusmana@gmail.com']);
         $this->assertDatabaseMissing('users', ['email' => 'pending.staf@sevars.local']);
     }
 }

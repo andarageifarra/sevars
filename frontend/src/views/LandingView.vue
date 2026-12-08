@@ -39,7 +39,7 @@ const flows = {
     },
     {
       label: 'Arsip',
-      title: 'Simpan ke arsip.',
+      title: 'Arsipkan surat masuk.',
     },
   ].map((step, index) => ({
     ...step,
@@ -54,7 +54,7 @@ const flows = {
       'Tinjau dan setujui.',
       'Tandatangani surat.',
       'Terbitkan surat.',
-      'Simpan ke arsip.',
+      'Arsipkan surat keluar.',
     ][index],
   })),
 }

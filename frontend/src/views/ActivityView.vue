@@ -22,7 +22,7 @@ const isFiltering = computed(() => search.value.trim() !== '' || action.value !=
 const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada aktivitas yang sesuai' : 'Belum ada aktivitas'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil. Ubah filter.'
+    ? 'Ubah kata pencarian atau filter untuk menemukan aktivitas yang dicari.'
     : 'Belum ada aktivitas yang tercatat.'
 ))
 

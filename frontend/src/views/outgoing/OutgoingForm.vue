@@ -455,8 +455,8 @@ onBeforeUnmount(() => {
       </section>
       <EmptyState
         v-if="templateOptions.length === 0"
-        title="Belum ada template DOCX"
-        description="Unggah file template DOCX di menu Template Surat sebelum membuat surat."
+        title="Template surat belum tersedia"
+        description="Tambahkan template DOCX melalui menu Template Surat untuk mulai menyusun surat keluar."
       />
 
       <div v-if="selectedTemplate" class="outgoing-form__actions">

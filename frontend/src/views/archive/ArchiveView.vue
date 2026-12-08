@@ -72,7 +72,7 @@ const isArchFiltering = computed(() =>
 const archEmptyTitle = computed(() => (isArchFiltering.value ? 'Tidak ada arsip yang sesuai' : 'Belum ada arsip'))
 const archEmptyDescription = computed(() => (
   isArchFiltering.value
-    ? 'Tidak ada hasil. Ubah filter.'
+    ? 'Ubah kata pencarian atau filter untuk menemukan arsip yang dicari.'
     : 'Belum ada surat yang diarsipkan.'
 ))
 

@@ -36,10 +36,10 @@ const columns = [
 ]
 
 const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '')
-const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat yang sesuai' : 'Belum ada surat keluar'))
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada surat keluar yang sesuai' : 'Belum ada surat keluar'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil. Ubah filter.'
+    ? 'Ubah pencarian atau filter untuk melihat surat keluar lain.'
     : 'Belum ada surat keluar yang dibuat.'
 ))
 

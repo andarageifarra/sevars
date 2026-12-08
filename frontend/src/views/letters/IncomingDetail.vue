@@ -152,7 +152,7 @@ async function fetchLetter() {
     maybeAutoPreview()
   } catch (error) {
     const apiError = toApiError(error)
-    loadError.value = apiError.status === 404 ? 'Data tidak ditemukan. Periksa kembali alamat.' : apiError.message
+    loadError.value = apiError.status === 404 ? 'Surat masuk ini tidak ditemukan. Periksa kembali tautannya.' : apiError.message
   } finally {
     loading.value = false
   }

@@ -35,12 +35,13 @@ class UserSeeder extends Seeder
         );
 
         $this->upsertSeedAccount(
-            'hata@gmail.com',
-            ['hata@sevars.local'],
+            'hata.katu@gmail.com',
+            ['hata.katu@example.local', 'hata@gmail.com', 'hata@sevars.local'],
             [
-                'name' => 'Hata, S.Kom.',
+                'name' => 'Hata, S.Kom',
                 'password' => $password,
                 'role_id' => $kepalaTuRole->id,
+                'nip' => '197507212014101003',
                 'position' => 'Kepala Tata Usaha',
                 'status' => User::STATUS_ACTIVE,
                 'approved_by' => $admin->id,
@@ -49,13 +50,13 @@ class UserSeeder extends Seeder
         );
 
         $this->upsertSeedAccount(
-            'ekarachman@gmail.com',
-            ['eka@sevars.local'],
+            'dadan.kepsek@gmail.com',
+            ['dadan.kepsek@example.local', 'ekarachman@gmail.com', 'eka@sevars.local'],
             [
-                'name' => 'Eka Rachman, S.Kom., M.M.Pd.',
+                'name' => 'Dadan Hermawan, S.Pd., M.T',
                 'password' => $password,
                 'role_id' => $kepalaRole->id,
-                'nip' => '197704102011011001',
+                'nip' => null,
                 'position' => 'Kepala Sekolah',
                 'status' => User::STATUS_ACTIVE,
                 'approved_by' => $admin->id,
@@ -64,17 +65,33 @@ class UserSeeder extends Seeder
         );
 
         foreach ([
-            ['email' => 'kikisaputra@gmail.com', 'name' => 'Kiki Saputra'],
-            ['email' => 'retnameika@gmail.com', 'name' => 'Retna Meika'],
-            ['email' => 'tonikusmana@gmail.com', 'name' => 'Toni Kusmana'],
+            [
+                'email' => 'kiki.tu@gmail.com',
+                'legacy_emails' => ['kiki.tu@example.local', 'kikisaputra@gmail.com'],
+                'name' => 'Kiki Saputra',
+                'nip' => '197911102014111001',
+            ],
+            [
+                'email' => 'retna.tu@gmail.com',
+                'legacy_emails' => ['retna.tu@example.local', 'retnameika@gmail.com'],
+                'name' => 'Retna Meika Kadarsari',
+                'nip' => '197905222014082002',
+            ],
+            [
+                'email' => 'toni.tu@gmail.com',
+                'legacy_emails' => ['toni.tu@example.local', 'tonikusmana@gmail.com'],
+                'name' => 'Toni Kusmana',
+                'nip' => '198005092014081001',
+            ],
         ] as $staff) {
             $this->upsertSeedAccount(
                 $staff['email'],
-                [],
+                $staff['legacy_emails'],
                 [
                     'name' => $staff['name'],
                     'password' => $password,
                     'role_id' => $stafRole->id,
+                    'nip' => $staff['nip'],
                     'position' => 'Staf Tata Usaha',
                     'status' => User::STATUS_ACTIVE,
                     'approved_by' => $admin->id,

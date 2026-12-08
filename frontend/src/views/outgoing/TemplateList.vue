@@ -65,11 +65,11 @@ const categoryOptions = computed(() => [...new Set([
   .map((category) => ({ value: category, label: category })))
 
 const isFiltering = computed(() => search.value.trim() !== '' || status.value !== '')
-const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada template yang sesuai' : 'Belum ada template'))
+const emptyTitle = computed(() => (isFiltering.value ? 'Tidak ada template yang sesuai' : 'Belum ada template surat'))
 const emptyDescription = computed(() => (
   isFiltering.value
-    ? 'Tidak ada hasil. Ubah filter.'
-    : 'Belum ada pola surat.'
+    ? 'Ubah kata pencarian atau filter untuk menemukan template yang dicari.'
+    : 'Tambahkan template DOCX untuk mulai menyusun surat keluar.'
 ))
 
 const columns = [

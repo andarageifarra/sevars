@@ -215,10 +215,10 @@ onMounted(loadDashboard)
 
     <template v-else>
       <section class="sev-dashboard-stats" aria-label="Ringkasan dokumen">
-        <StatCard label="Surat Masuk" :value="incomingTotal" hint="Total semua tahap" tone="primary">
+        <StatCard label="Surat Masuk" :value="incomingTotal" tone="primary">
           <template #icon><Inbox aria-hidden="true" /></template>
         </StatCard>
-        <StatCard label="Surat Keluar" :value="outgoingTotal" hint="Total semua tahap" tone="info">
+        <StatCard label="Surat Keluar" :value="outgoingTotal" tone="info">
           <template #icon><FileText aria-hidden="true" /></template>
         </StatCard>
         <StatCard label="Perlu Tindakan" :value="actionCount" hint="Tugas sesuai peran Anda" tone="warning">

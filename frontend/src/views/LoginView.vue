@@ -36,8 +36,8 @@ async function handleLogin() {
   accountStatus.value = ''
 
   if (!email.value.trim() || !password.value) {
-    if (!email.value.trim()) fieldErrors.value.email = 'Email wajib diisi.'
-    if (!password.value) fieldErrors.value.password = 'Kata sandi wajib diisi.'
+    if (!email.value.trim()) fieldErrors.value.email = 'Email/username-nya diisi dulu, yaa.'
+    if (!password.value) fieldErrors.value.password = 'Password-nya jangan lupa diisi, nih.'
     return
   }
 
@@ -49,20 +49,45 @@ async function handleLogin() {
   }
 
   if (result.status === 422) {
-    fieldErrors.value = Object.fromEntries(
-      Object.entries(result.errors || {}).map(([key, messages]) => [key, messages?.[0] ?? 'Tidak valid.']),
-    )
-    formError.value = 'Periksa kembali isian formulir.'
+    if (result.errors?.email) fieldErrors.value.email = 'Format email-nya belum cocok nih, cek lagi yaa.'
+    if (result.errors?.password) fieldErrors.value.password = 'Password-nya perlu dicek lagi, yaa.'
+    formError.value = 'Ada isian yang perlu diperbaiki nih. Cek yang ditandai, yaa.'
     return
   }
 
-  if (result.status === 403 && result.message) {
-    accountStatus.value = result.data?.status ?? result.status
-    formError.value = result.message
+  if (result.status === 403) {
+    const status = result.data?.status
+    const statusMessages = {
+      pending: 'Akunmu masih menunggu persetujuan Admin nih. Coba login lagi setelah disetujui, yaa.',
+      suspended: 'Akunmu lagi ditangguhkan nih. Hubungi Admin untuk minta bantuan, yaa.',
+      rejected: 'Pendaftaran akunmu belum disetujui nih. Hubungi Admin kalau butuh info lebih lanjut, yaa.',
+    }
+    accountStatus.value = status ?? result.status
+    formError.value = statusMessages[status] ?? 'Akunmu belum bisa masuk nih. Hubungi Admin untuk minta bantuan, yaa.'
     return
   }
 
-  formError.value = result.message || 'Email atau kata sandi salah.'
+  if (result.status === 401) {
+    formError.value = 'Yahh, belum bisa masuk nih! Cek lagi email/username dan password-nya, yaa.'
+    return
+  }
+
+  if (result.status === 429) {
+    formError.value = 'Wah, percobaannya terlalu sering nih. Tunggu sebentar, lalu coba lagi yaa.'
+    return
+  }
+
+  if (result.status === 0) {
+    formError.value = 'Koneksi ke server lagi bermasalah nih. Cek internetmu, yaa.'
+    return
+  }
+
+  if (result.status >= 500) {
+    formError.value = 'Server lagi ada kendala nih. Coba lagi sebentar, yaa.'
+    return
+  }
+
+  formError.value = 'Yahh, login belum bisa diproses nih. Coba lagi sebentar, yaa.'
 }
 </script>
 

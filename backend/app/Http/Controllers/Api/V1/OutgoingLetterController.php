@@ -903,7 +903,7 @@ class OutgoingLetterController extends Controller
             OutgoingLetter::STATUS_ISSUED,
             OutgoingLetter::STATUS_ARCHIVED,
         ], true)) {
-            return response()->json(['message' => 'QR verifikasi belum tersedia untuk status surat ini.'], 404);
+            return response()->json(['message' => 'QR verifikasi hanya tersedia setelah surat diterbitkan.'], 404);
         }
 
         $qr = QrVerification::ensureFor($outgoing_letter->id);

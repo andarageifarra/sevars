@@ -14,11 +14,11 @@ const visible = computed(() => auth.hasRole('staf_tu') && !['surat-masuk-detail'
   <div v-if="visible" class="sev-quick-actions" :class="{ 'is-open': quickActionsOpen }">
     <Transition name="sev-quick-menu">
       <nav v-if="quickActionsOpen" id="quick-actions-menu" class="sev-quick-actions__menu" aria-label="Aksi cepat">
-        <router-link to="/app/surat-keluar/baru" class="sev-quick-actions__option" @click="quickActionsOpen = false">
+        <router-link v-if="!['surat-keluar', 'surat-keluar-baru'].includes(route.name)" to="/app/surat-keluar/baru" class="sev-quick-actions__option" @click="quickActionsOpen = false">
           <Send class="sev-quick-actions__icon" aria-hidden="true" />
           <span>Buat Surat Keluar</span>
         </router-link>
-        <router-link to="/app/surat-masuk/baru" class="sev-quick-actions__option" @click="quickActionsOpen = false">
+        <router-link v-if="!['surat-masuk', 'surat-masuk-baru'].includes(route.name)" to="/app/surat-masuk/baru" class="sev-quick-actions__option" @click="quickActionsOpen = false">
           <Inbox class="sev-quick-actions__icon" aria-hidden="true" />
           <span>Catat Surat Masuk</span>
         </router-link>
